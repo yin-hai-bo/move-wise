@@ -1,0 +1,580 @@
+From 1ea02f7585996395447c5cd1720e26acceba0886 Mon Sep 17 00:00:00 2001
+From: yhb <22335938+yin-hai-bo@users.noreply.github.com>
+Date: Sat, 5 Dec 2026 22:20:43 +0800
+Subject: [PATCH] feat: add standalone JSON rules service for MoveWise
+
+---
+ .gitignore                 |   3 +
+ MOVEWISE_RULES.md          |  91 ++++++++++++++++++
+ scripts/build-movewise.ps1 |  20 ++++
+ src/main.cpp               |   6 ++
+ src/rules.cpp              | 155 ++++++++++++++++++++++++++++++
+ src/rules.h                |  30 ++++++
+ tests/test_rules.py        | 190 +++++++++++++++++++++++++++++++++++++
+ 7 files changed, 495 insertions(+)
+ create mode 100644 MOVEWISE_RULES.md
+ create mode 100644 scripts/build-movewise.ps1
+ create mode 100644 src/rules.cpp
+ create mode 100644 src/rules.h
+ create mode 100644 tests/test_rules.py
+
+diff --git a/.gitignore b/.gitignore
+index 661b68c3..3a4b67f0 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -20,3 +20,6 @@ tsan.supp
+ __pycache__/
+ tests/syzygy
+ tests/bench_tmp.epd
++
++# Local MoveWise prototype tooling and downloads
++.tools/
+diff --git a/MOVEWISE_RULES.md b/MOVEWISE_RULES.md
+new file mode 100644
+index 00000000..8dc001fd
+--- /dev/null
++++ b/MOVEWISE_RULES.md
+@@ -0,0 +1,91 @@
++# MoveWise 规则接口原型
++
++基线：Pikafish `9a3bab4f`。这是独立规则服务的原型，已由 MoveWise 通过独立进程接入。
++没有修改合法着法、历史裁决、评估或搜索算法。原有 UCI 用法保留。
++
++## 运行与测试
++
++Windows PowerShell，在仓库根目录执行：
++
++```powershell
++.\src\pikafish.exe --rules
++```
++
++逐行输入以下命令，每行得到一个 JSON 响应，`quit` 或标准输入 EOF 退出：
++
++```text
++position startpos
++position startpos moves b0a2 b9a7
++position fen 4k4/3R5/9/9/4P4/9/9/9/9/4K4 w - - 0 1 moves d8e8 e9d9 e8d8 d9e9 d8e8 e9d9 e8d8 d9e9
++quit
++```
++
++第三个例子是红方长将循环，结果为 `black_win`。
++
++运行回归测试（Python 标准库，无第三方测试依赖）：
++
++```powershell
++python tests/test_rules.py src/pikafish.exe
++```
++
++一键构建 Windows x64（SSE2）并测试：
++
++```powershell
++powershell -NoProfile -File scripts/build-movewise.ps1
++```
++
++脚本要求 WSL Ubuntu 中存在 `make` 和 `g++-mingw-w64-x86-64-posix`。
++编译器会静态链接 Windows 产物，不需要把 WSL 或 MinGW 安装到最终用户电脑上。
++本地格式化工具位于 `.tools/formatter/`，不纳入 Git；按项目文档采用 clang-format 20。
++上游配置含此版本不识别的 `SpaceInEmptyBraces`，可用 `--Wno-error=unknown` 忽略该单项。
++
++规则模式不实例化搜索引擎，不创建搜索线程，不需要 NNUE 文件。
++原有 UCI 搜索需要匹配的 `src/pikafish.nnue`，当前已从官方 Networks 仓库下载。
++构建脚本使用 `make all`，有意不触发自动权重下载。
++
++## 协议 v1
++
++- 输入：`position startpos [moves <完整走法历史>]`，或 `position fen <六字段 FEN> [moves ...]`。
++- 坐标沿用 UCI：红方底线是第 0 横线，文件从左到右为 a–i；`b0a2` 为红马走子示例。
++- 每条请求完全独立，从初始局面重放历史。不要只传当前 FEN 后期待引擎知道更早的重复历史。
++- 前端尝试走棋：由 Rust 给历史追加候选着法，提交查询；仅在 `ok:true` 时更新应用状态。
++- 查询合法落点：从 `legal_moves` 中筛选起点。进入终局后返回空列表。
++- 同一进程可以连续请求；非法输入返回错误后仍可继续请求，不会污染后续局面。
++- 请求按顺序处理，一行输入对应一行 JSON，无启动横幅或 UCI 日志混入。
++
++成功响应包括：
++
++| 字段 | 含义 |
++| --- | --- |
++| `version` | 当前为 1 |
++| `ok` | true |
++| `fen` | 重放后的标准化局面 |
++| `turn` | red / black |
++| `in_check` | 当前行棋方是否被将军 |
++| `result` | ongoing / red_win / black_win / draw |
++| `reason` | none / checkmate / stalemate / rule |
++| `applied_moves` | 本次输入成功重放的步数 |
++| `legal_moves` | 走法数组，例如 b0a2 |
++
++错误响应包括 `version`、`ok:false`、`error`、`message` 和 `ply`。
++错误码：`invalid_request`、`invalid_position`、`illegal_move`、`game_over`。
++`ply` 是发生错误的历史半回合序号，从 1 开始；非历史错误为 0。
++失败响应不代表产生了可以提交给用户的局面。
++
++## 裁决语义与边界
++
++- 基础走法直接使用 `MoveList<ALL>`；包括蹩马腿、塞象眼、炮架及己方将帅安全。
++- 无合法着法时，受将为 checkmate，未受将为 stalemate；中国象棋困毙也判该方负。
++- 历史判定使用 `Position::rule_judge(result, 0)`，固定为实际对局根局面视角，不使用搜索深处的重复截断规则。
++- 结果按当前行棋方转换成红／黑胜负，测试覆盖双方长将与正负视角。
++- `reason:rule` 只表示上游规则裁决，不声称能区分长将、长捉、自然限着或子力不足的原因。
++- 按上游当前口径直接返回终局，不提供裁判警告、要求变着等比赛管理流程。
++- 已终局后的继续走棋返回 game_over，单步非法与历史终局是不同错误。
++- 不同规则版本、更多复杂循环和自然语言证据说明仍需专项验证，不能据此宣称覆盖全部人工比赛裁决。
++- 可通过更换传入历史实现悔棋和分支分析，应用层负责保存历史与节点。
++
++## 已验证的范围
++
++回归测试覆盖标准开局 44 个合法着法、马腿、象眼、象不过河、炮架、车路阻挡、不能吃己子、兵过河、九宫、将帅照面、自陷被将、将军应对、将死、困毙、双方长将、长捉、普通重复、一将一闲、一捉一闲、自然限着、子力不足、错误隔离，以及原 UCI 握手。
++
++保持此目录的 GPLv3 许可证与上游版权声明。发布修改版时，记录准确源码版本、补丁、构建方法和权重来源。
+diff --git a/scripts/build-movewise.ps1 b/scripts/build-movewise.ps1
+new file mode 100644
+index 00000000..fefb127d
+--- /dev/null
++++ b/scripts/build-movewise.ps1
+@@ -0,0 +1,20 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++# MoveWise addition, 2026-12-05.
++param(
++    [string]$Distribution = "Ubuntu"
++)
++
++$ErrorActionPreference = "Stop"
++$repoPath = Split-Path -Parent $PSScriptRoot
++$sourcePath = Join-Path $repoPath "src"
++$buildJobs = [Math]::Min(8, [Environment]::ProcessorCount)
++
++# Requires WSL with make and g++-mingw-w64-x86-64-posix installed.
++# `all` builds without downloading NNUE; --rules does not need a network.
++& wsl -d $Distribution --cd $sourcePath -- make "-j$buildJobs" all ARCH=x86-64 COMP=mingw COMPCXX=x86_64-w64-mingw32-g++
++if ($LASTEXITCODE -ne 0) { throw "Pikafish Windows build failed." }
++
++& python (Join-Path $repoPath "tests/test_rules.py") (Join-Path $sourcePath "pikafish.exe")
++if ($LASTEXITCODE -ne 0) { throw "Rules regression tests failed." }
++
++Write-Host "Built and verified: $(Join-Path $sourcePath 'pikafish.exe')"
+diff --git a/src/main.cpp b/src/main.cpp
+index a23320ec..3c812696 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -16,12 +16,15 @@
+   along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+ 
++// MoveWise modification, 2026-12-05: add an independent --rules entry point.
+ #include <iostream>
+ #include <memory>
++#include <string_view>
+ #include <utility>
+ 
+ #include "misc.h"
+ #include "position.h"
++#include "rules.h"
+ #include "tune.h"
+ #include "uci.h"
+ 
+@@ -36,6 +39,9 @@ __attribute__((used))  // keep main alive
+ #endif
+ 
+ int main(int argc, char* argv[]) {
++    if (argc == 2 && std::string_view(argv[1]) == "--rules")
++        return rules_loop();
++
+     std::cout << engine_info() << std::endl;
+ 
+     auto cli = CommandLine(argc, argv);
+diff --git a/src/rules.cpp b/src/rules.cpp
+new file mode 100644
+index 00000000..fa91ffb1
+--- /dev/null
++++ b/src/rules.cpp
+@@ -0,0 +1,155 @@
++/*
++  Stockfish, a UCI chess playing engine derived from Glaurung 2.1
++  Copyright (C) 2004-2026 The Stockfish developers (see AUTHORS file)
++
++  Stockfish is free software: you can redistribute it and/or modify
++  it under the terms of the GNU General Public License as published by
++  the Free Software Foundation, either version 3 of the License, or
++  (at your option) any later version.
++
++  Stockfish is distributed in the hope that it will be useful,
++  but WITHOUT ANY WARRANTY; without even the implied warranty of
++  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++  GNU General Public License for more details.
++
++  You should have received a copy of the GNU General Public License
++  along with this program.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++// MoveWise addition, 2026-12-05: JSON rules queries using the existing Pikafish core.
++#include "rules.h"
++
++#include <iomanip>
++#include <iostream>
++#include <memory>
++#include <sstream>
++#include <string>
++
++#include "misc.h"
++#include "movegen.h"
++#include "position.h"
++#include "types.h"
++#include "uci.h"
++
++namespace Stockfish {
++namespace {
++
++std::string json_string(const std::string& text) {
++    std::ostringstream out;
++    out << '"';
++    for (unsigned char c : text)
++    {
++        if (c == '"' || c == '\\')
++            out << '\\' << char(c);
++        else if (c < 0x20)
++            out << "\\u" << std::hex << std::setw(4) << std::setfill('0') << unsigned(c);
++        else
++            out << char(c);
++    }
++    out << '"';
++    return out.str();
++}
++
++struct Outcome {
++    bool        terminal;
++    Value       value;
++    const char* reason;
++};
++
++Outcome outcome(Position& pos) {
++    if (!MoveList<ALL>(pos).size())
++        return {true, -VALUE_MATE, pos.checkers() ? "checkmate" : "stalemate"};
++    Value result = VALUE_NONE;
++    if (pos.rule_judge(result, 0))
++        return {true, result, "rule"};
++    return {false, VALUE_NONE, "none"};
++}
++
++std::string failure(const std::string& code, const std::string& message, int ply = 0) {
++    return "{\"version\":1,\"ok\":false,\"error\":" + json_string(code)
++         + ",\"message\":" + json_string(message) + ",\"ply\":" + std::to_string(ply) + "}";
++}
++
++std::string query(const std::string& request) {
++    std::istringstream input(request);
++    std::string        token, fen;
++    if (!(input >> token) || token != "position" || !(input >> token))
++        return failure("invalid_request",
++                       "Expected: position startpos|fen <six FEN fields> [moves ...]");
++    if (token == "startpos")
++        fen = StartFEN;
++    else if (token == "fen")
++    {
++        for (int i = 0; i < 6; ++i)
++        {
++            if (!(input >> token))
++                return failure("invalid_request", "Expected six FEN fields");
++            if (i)
++                fen += ' ';
++            fen += token;
++        }
++    }
++    else
++        return failure("invalid_request", "Expected startpos or fen");
++
++    auto pos = std::make_unique<Position>();
++    if (auto error = pos->set(fen))
++        return failure("invalid_position", error->what());
++    int ply = 0;
++    if (input >> token)
++    {
++        if (token != "moves")
++            return failure("invalid_request", "Expected moves before move history");
++        while (input >> token)
++        {
++            ++ply;
++            if (outcome(*pos).terminal)
++                return failure("game_over", "Cannot play after a terminal position", ply);
++            Move move = UCIEngine::to_move(*pos, token);
++            if (move == Move::none())
++                return failure("illegal_move", "Illegal move: " + token, ply);
++            pos->do_move(move);
++        }
++    }
++
++    const auto  result = outcome(*pos);
++    const char* status = "ongoing";
++    if (result.terminal)
++    {
++        if (result.value == VALUE_DRAW)
++            status = "draw";
++        else
++        {
++            Color winner = result.value > VALUE_DRAW ? pos->side_to_move() : ~pos->side_to_move();
++            status       = winner == WHITE ? "red_win" : "black_win";
++        }
++    }
++    std::ostringstream out;
++    out << "{\"version\":1,\"ok\":true,\"fen\":" << json_string(pos->fen()) << ",\"turn\":\""
++        << (pos->side_to_move() == WHITE ? "red" : "black")
++        << "\",\"in_check\":" << (pos->checkers() ? "true" : "false")
++        << ",\"result\":" << json_string(status) << ",\"reason\":" << json_string(result.reason)
++        << ",\"applied_moves\":" << ply << ",\"legal_moves\":[";
++    bool first = true;
++    if (!result.terminal)
++        for (Move move : MoveList<ALL>(*pos))
++        {
++            if (!first)
++                out << ',';
++            first = false;
++            out << json_string(UCIEngine::move(move));
++        }
++    out << "]}";
++    return out.str();
++}
++
++}  // namespace
++
++int rules_loop() {
++    set_console_utf8();
++    for (std::string request; std::getline(std::cin, request) && request != "quit";)
++        std::cout << query(request) << std::endl;
++    return 0;
++}
++
++}  // namespace Stockfish
+diff --git a/src/rules.h b/src/rules.h
+new file mode 100644
+index 00000000..dd12c851
+--- /dev/null
++++ b/src/rules.h
+@@ -0,0 +1,30 @@
++/*
++  Stockfish, a UCI chess playing engine derived from Glaurung 2.1
++  Copyright (C) 2004-2026 The Stockfish developers (see AUTHORS file)
++
++  Stockfish is free software: you can redistribute it and/or modify
++  it under the terms of the GNU General Public License as published by
++  the Free Software Foundation, either version 3 of the License, or
++  (at your option) any later version.
++
++  Stockfish is distributed in the hope that it will be useful,
++  but WITHOUT ANY WARRANTY; without even the implied warranty of
++  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++  GNU General Public License for more details.
++
++  You should have received a copy of the GNU General Public License
++  along with this program.  If not, see <http://www.gnu.org/licenses/>.
++*/
++
++// MoveWise addition, 2026-12-05: independent rules service declaration.
++#ifndef RULES_H_INCLUDED
++#define RULES_H_INCLUDED
++
++namespace Stockfish {
++
++// MoveWise prototype: one independent position request per line, one JSON response.
++int rules_loop();
++
++}  // namespace Stockfish
++
++#endif
+diff --git a/tests/test_rules.py b/tests/test_rules.py
+new file mode 100644
+index 00000000..1c0e4d0b
+--- /dev/null
++++ b/tests/test_rules.py
+@@ -0,0 +1,190 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++# MoveWise addition, 2026-12-05.
++"""MoveWise rules prototype black-box regression tests; no third-party packages."""
++import json
++from pathlib import Path
++import subprocess
++import sys
++import unittest
++
++ENGINE = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else Path(__file__).resolve().parents[1] / "src" / "pikafish.exe"
++
++
++def fen(pieces, turn="w", clock=0):
++    ranks = []
++    for y in range(9, -1, -1):
++        row, empty = "", 0
++        for x in "abcdefghi":
++            piece = pieces.get(f"{x}{y}")
++            if piece:
++                if empty:
++                    row += str(empty)
++                    empty = 0
++                row += piece
++            else:
++                empty += 1
++        if empty:
++            row += str(empty)
++        ranks.append(row)
++    return "/".join(ranks) + f" {turn} - - {clock} 1"
++
++
++def position(extra=None, turn="w", clock=0):
++    return fen({"e0": "K", "e9": "k", "e5": "P", **(extra or {})}, turn, clock)
++
++
++class RulesTests(unittest.TestCase):
++    def queries(self, *requests):
++        process = subprocess.run([str(ENGINE), "--rules"], input="\n".join(requests) + "\nquit\n",
++                                 capture_output=True, text=True, encoding="utf-8", timeout=10)
++        self.assertEqual(process.returncode, 0, process.stderr)
++        responses = [json.loads(line) for line in process.stdout.splitlines()]
++        self.assertEqual(len(responses), len(requests), process.stdout)
++        return responses
++
++    def query(self, request):
++        return self.queries(request)[0]
++
++    def state(self, initial, moves=""):
++        result = self.query(f"position fen {initial}" + (f" moves {moves}" if moves else ""))
++        self.assertTrue(result["ok"], result)
++        return result
++
++    def test_original_uci_handshake(self):
++        process = subprocess.run([str(ENGINE)], input="uci\nisready\nquit\n",
++                                 capture_output=True, text=True, encoding="utf-8", timeout=10)
++        self.assertEqual(process.returncode, 0, process.stderr)
++        self.assertIn("uciok", process.stdout)
++        self.assertIn("readyok", process.stdout)
++
++    def test_start_position(self):
++        result = self.query("position startpos")
++        self.assertTrue(result["ok"])
++        self.assertEqual(len(result["legal_moves"]), 44)
++        self.assertEqual(result["turn"], "red")
++        self.assertEqual(result["result"], "ongoing")
++
++    def test_knight_leg(self):
++        free = self.state(position({"d4": "N"}))["legal_moves"]
++        blocked = self.state(position({"d4": "N", "e4": "R", "d5": "P"}))["legal_moves"]
++        for move in ["d4f5", "d4f3", "d4e6", "d4c6"]:
++            self.assertIn(move, free)
++            self.assertNotIn(move, blocked)
++
++    def test_elephant_eye_and_river(self):
++        self.assertIn("c0a2", self.state(position({"c0": "B"}))["legal_moves"])
++        self.assertNotIn("c0a2", self.state(position({"c0": "B", "b1": "R"}))["legal_moves"])
++        self.assertNotIn("c4e6", self.state(position({"c4": "B"}))["legal_moves"])
++
++    def test_cannon_screen(self):
++        moves = self.state(position({"c2": "C", "c4": "P", "c7": "r"}))["legal_moves"]
++        self.assertIn("c2c7", moves)
++        self.assertIn("c2c3", moves)
++        self.assertNotIn("c2c5", moves)
++        self.assertNotIn("c2c4", moves)
++        self.assertNotIn("c2c7", self.state(position({"c2": "C", "c7": "r"}))["legal_moves"])
++        self.assertNotIn("c2c7", self.state(position({"c2": "C", "c4": "P", "c6": "p", "c7": "r"}))["legal_moves"])
++
++    def test_rook_blocked_and_friendly_capture(self):
++        result = self.query("position startpos")
++        self.assertNotIn("a0a3", result["legal_moves"])
++        self.assertNotIn("a0b0", result["legal_moves"])
++
++    def test_pawn_river_and_palace(self):
++        self.assertNotIn("a3b3", self.query("position startpos")["legal_moves"])
++        self.assertIn("e5d5", self.state(fen({"e0": "K", "d9": "k", "e5": "P"}))["legal_moves"])
++        self.assertNotIn("e0e3", self.state(position())["legal_moves"])
++
++    def test_exposing_kings_is_illegal(self):
++        moves = self.state(position())["legal_moves"]
++        self.assertNotIn("e5d5", moves)
++        self.assertIn("e5e6", moves)
++
++    def test_check_evasions(self):
++        moves = self.state(position({"a0": "r", "c3": "P"}))["legal_moves"]
++        self.assertNotIn("c3c4", moves)
++        self.assertIn("e0e1", moves)
++
++    def test_history_changes_position(self):
++        result = self.query("position startpos moves b0a2 b9a7")
++        self.assertTrue(result["ok"])
++        self.assertEqual(result["turn"], "red")
++        self.assertEqual(result["applied_moves"], 2)
++
++    def test_illegal_move_reports_ply_and_survives(self):
++        bad, good = self.queries("position startpos moves b0a2 a9a0", "position startpos")
++        self.assertFalse(bad["ok"])
++        self.assertEqual(bad["error"], "illegal_move")
++        self.assertEqual(bad["ply"], 2)
++        self.assertEqual(len(good["legal_moves"]), 44)
++
++    def test_malformed_requests_and_json_escaping(self):
++        for request in ["", "garbage", "position", "position other", "position fen 9", "position startpos extra", "position fen 9/9/9/9/9/9/9/9/9/9 w - - 0 1", 'position startpos moves a0"x']:
++            with self.subTest(request=request):
++                self.assertFalse(self.query(request)["ok"])
++
++    def test_requests_are_independent(self):
++        moved, fresh = self.queries("position startpos moves b0a2", "position startpos")
++        self.assertEqual(moved["turn"], "black")
++        self.assertEqual(fresh["turn"], "red")
++
++    def test_normal_repetition_draw(self):
++        result = self.query("position startpos moves " + "b0a2 b9a7 a2b0 a7b9 " * 2)
++        self.assertEqual(result["result"], "draw")
++        self.assertEqual(result["reason"], "rule")
++        self.assertEqual(result["legal_moves"], [])
++
++    def test_red_perpetual_check_loses(self):
++        initial = position({"d8": "R"})
++        cycle = "d8e8 e9d9 e8d8 d9e9 "
++        self.assertEqual(self.state(initial, cycle)["result"], "ongoing")
++        result = self.state(initial, cycle * 2)
++        self.assertEqual(result["result"], "black_win")
++        self.assertEqual(result["reason"], "rule")
++        self.assertEqual(self.state(result["fen"])["result"], "ongoing")
++
++    def test_black_perpetual_check_loses(self):
++        result = self.state(position({"d1": "r"}, turn="b"), "d1e1 e0d0 e1d1 d0e0 " * 2)
++        self.assertEqual(result["result"], "red_win")
++
++    def test_alternating_check_and_quiet_is_draw(self):
++        result = self.state(position({"d8": "R"}), "d8e8 e9f9 e8d8 f9e9 " * 2)
++        self.assertEqual(result["result"], "draw")
++
++    def test_perpetual_chase_loses(self):
++        result = self.state(position({"b5": "R", "c7": "n"}), "b5c5 c7b9 c5b5 b9c7 " * 2)
++        self.assertEqual(result["result"], "black_win")
++
++    def test_alternating_chase_and_quiet_is_draw(self):
++        result = self.state(position({"b5": "R", "c7": "n"}), "b5c5 c7a8 c5b5 a8c7 " * 2)
++        self.assertEqual(result["result"], "draw")
++
++    def test_checkmate(self):
++        result = self.state(fen({"e0": "K", "e9": "k", "e8": "R", "d8": "R", "f8": "P"}, "b"))
++        self.assertEqual(result["result"], "red_win")
++        self.assertEqual(result["reason"], "checkmate")
++        self.assertTrue(result["in_check"])
++
++    def test_stalemate_is_loss(self):
++        result = self.state(position({"d8": "R", "f8": "R"}, turn="b"))
++        self.assertEqual(result["result"], "red_win")
++        self.assertEqual(result["reason"], "stalemate")
++        self.assertFalse(result["in_check"])
++
++    def test_moves_after_terminal_position_are_rejected(self):
++        result = self.query("position startpos moves " + "b0a2 b9a7 a2b0 a7b9 " * 2 + "b0a2")
++        self.assertFalse(result["ok"])
++        self.assertEqual(result["error"], "game_over")
++        self.assertEqual(result["ply"], 9)
++
++    def test_no_progress_rule(self):
++        result = self.state(position({"a0": "R"}, clock=119), "a0a1")
++        self.assertEqual(result["result"], "draw")
++
++    def test_bare_kings_draw(self):
++        result = self.state(fen({"e0": "K", "d9": "k"}))
++        self.assertEqual(result["result"], "draw")
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
+-- 
+2.42.0.windows.2
+

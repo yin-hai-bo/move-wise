@@ -110,7 +110,7 @@ async function openGitHub(event: MouseEvent) {
             <div class="difficulty-labels" aria-hidden="true"><span v-for="level in difficultyLevels" :key="level" :class="{ selected: difficulty === level }">{{ level }}</span></div>
           </div>
         </fieldset>
-        <p class="development-note">先进入棋盘，走棋与引擎分析功能即将接入。</p><button class="modal-primary start-game" @click="startGame">开始对弈 →</button>
+        <p class="development-note">当前支持己方走棋，自动应手与分析功能尚未开放。</p><button class="modal-primary start-game" @click="startGame">开始对弈 →</button>
       </template>
       <template v-else-if="panel === 'load'">
         <p class="eyebrow">CONTINUE YOUR JOURNEY</p><h2 id="panel-title">回到你的棋局</h2><div class="empty-state"><span>棋</span><h3>让每一局思考，都有迹可循</h3><p>存档功能将在对局功能接入后开放。<br />届时可在这里继续对局、回看与复盘。</p></div>

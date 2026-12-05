@@ -12,6 +12,10 @@ dist
 dist-ssr
 *.local
 
+# Prepared engine artifacts: local resources, excluded from source control
+/src-tauri/resources/pikafish/pikafish.exe
+/src-tauri/resources/pikafish/Pikafish-source.zip
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

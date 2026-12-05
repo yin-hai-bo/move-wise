@@ -29,6 +29,9 @@
   },
   "bundle": {
     "active": true,
+    "resources": {
+      "resources/pikafish/": "pikafish/"
+    },
     "targets": "all",
     "icon": [
       "icons/32x32.png",

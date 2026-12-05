@@ -1,9 +1,70 @@
 <script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import ChessBoard from "../components/ChessBoard.vue";
-import type { GameOptions } from "../types/game";
+import { piecesFromFen, START_FEN } from "../chess/board";
+import type { GameOptions, GameSnapshot } from "../types/game";
 
-defineProps<{ options: GameOptions }>();
+const props = defineProps<{ options: GameOptions }>();
 defineEmits<{ back: [] }>();
+const snapshot = ref<GameSnapshot | null>(null);
+const selected = ref<string | null>(null);
+const busy = ref(true);
+const error = ref("");
+let active = true;
+
+const canPlay = computed(() => !busy.value && snapshot.value?.result === "ongoing" && snapshot.value.turn === props.options.side);
+const lastMove = computed(() => snapshot.value?.moves[snapshot.value.moves.length - 1]);
+const turnText = computed(() => {
+  if (!snapshot.value) return busy.value ? "正在准备棋局…" : "棋局未连接";
+  if (snapshot.value.result !== "ongoing") {
+    return { red_win: "红方胜", black_win: "黑方胜", draw: "和棋" }[snapshot.value.result];
+  }
+  return `${snapshot.value.turn === "red" ? "红方" : "黑方"}行棋${snapshot.value.in_check ? " · 将军" : ""}`;
+});
+
+onMounted(async () => {
+  try {
+    if (!isTauri()) throw new Error("请在桌面应用中开始对局，网页预览无法连接本地引擎。");
+    const state = await invoke<GameSnapshot>("game_new", { playerSide: props.options.side });
+    if (active) snapshot.value = state;
+  } catch (cause) {
+    if (active) error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    if (active) busy.value = false;
+  }
+});
+onUnmounted(() => { active = false; });
+
+async function selectSquare(square: string) {
+  const state = snapshot.value;
+  if (!canPlay.value || !state) return;
+  const piece = piecesFromFen(state.fen).find(piece => piece.square === square);
+  if (piece?.side === props.options.side) {
+    selected.value = selected.value === square ? null : square;
+    error.value = "";
+    return;
+  }
+  if (!selected.value) return;
+  const movement = selected.value + square;
+  if (!state.legal_moves.includes(movement)) {
+    error.value = "这一步不合法，请选择高亮的落点。";
+    return;
+  }
+  busy.value = true;
+  error.value = "";
+  try {
+    const next = await invoke<GameSnapshot>("game_make_move", { gameId: state.game_id, revision: state.revision, movement });
+    if (active) {
+      snapshot.value = next;
+      selected.value = null;
+    }
+  } catch (cause) {
+    if (active) error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    if (active) busy.value = false;
+  }
+}
 </script>
 
 <template>
@@ -11,23 +72,25 @@ defineEmits<{ back: [] }>();
     <div class="game-layout">
       <section class="board-area" aria-label="对弈棋盘">
         <div class="board-column">
-          <ChessBoard :side="options.side" />
+          <ChessBoard :side="options.side" :fen="snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="snapshot?.legal_moves ?? []" :interactive="canPlay" :last-move="lastMove" @square-click="selectSquare" />
         </div>
       </section>
 
       <aside class="study-panel" aria-label="棋局与学习信息">
         <div class="position-heading"><p>NEW GAME</p><h1>新的棋局，<br /><span>新的可能。</span></h1></div>
         <section class="study-card" aria-labelledby="game-status-title">
-          <div class="card-heading"><h2 id="game-status-title">当前棋局</h2><span class="round-label">第 1 回合</span></div>
-          <div class="turn-indicator"><span />红方先行</div>
-          <p class="card-description">{{ options.side === 'red' ? '你执红先手，对方执黑。' : '你执黑后手，对方执红先行。' }}</p>
-          <div class="engine-status"><span />引擎尚未连接</div>
+          <div class="card-heading"><h2 id="game-status-title">当前棋局</h2><span class="round-label">第 {{ Math.floor((snapshot?.moves.length ?? 0) / 2) + 1 }} 回合</span></div>
+          <div class="turn-indicator" aria-live="polite"><span />{{ turnText }}</div>
+          <p class="card-description">你执{{ options.side === 'red' ? '红' : '黑' }}，{{ options.difficulty }}难度。{{ canPlay ? '请选择棋子，再点击高亮落点。' : snapshot?.result === 'ongoing' ? '等待对方走棋，自动应手尚未开放。' : '' }}</p>
+          <div class="engine-status" :class="{ connected: snapshot }"><span />{{ snapshot ? '皮卡鱼规则引擎已连接' : busy ? '正在连接规则引擎…' : '规则引擎未连接' }}</div>
+          <p v-if="error" class="game-error" role="alert">{{ error }}</p>
         </section>
         <section class="study-card moves-card" aria-labelledby="moves-title">
-          <div class="card-heading"><h2 id="moves-title">着法记录</h2><span class="round-label">0 步</span></div>
-          <div class="moves-empty"><span>棋</span><p>棋局已摆好，静候第一步。</p><small>走棋后将在这里记录双方着法</small></div>
+          <div class="card-heading"><h2 id="moves-title">着法记录</h2><span class="round-label">{{ snapshot?.moves.length ?? 0 }} 步</span></div>
+          <ol v-if="snapshot?.moves.length" class="move-list"><li v-for="(move, index) in snapshot.moves" :key="index"><span>{{ index % 2 === 0 ? '红方' : '黑方' }}</span>{{ move.slice(0, 2) }} → {{ move.slice(2) }}</li></ol>
+          <div v-else class="moves-empty"><span>棋</span><p>棋局已摆好，静候第一步。</p><small>走棋后将在这里记录双方着法</small></div>
         </section>
-        <section class="coach-note"><span class="coach-mark">✧</span><div><h2>理解每一步</h2><p>走棋、引擎评分与着法讲解尚未接入，当前展示标准开局。</p></div></section>
+        <section class="coach-note"><span class="coach-mark">✧</span><div><h2>理解每一步</h2><p>已支持己方合法走棋。引擎应手、评分与着法讲解将在后续开放。</p></div></section>
         <button class="back-home" @click="$emit('back')">← 返回首页</button>
       </aside>
     </div>
@@ -54,6 +117,11 @@ defineEmits<{ back: [] }>();
 .card-description { color: #9da992; font-size: 11px; line-height: 1.8; margin: 11px 0 18px; }
 .engine-status { display: flex; align-items: center; gap: 7px; padding-top: 12px; border-top: 1px solid #c3d1b512; color: #8c9886; font-size: 10px; }
 .engine-status > span { width: 5px; height: 5px; background: #7a8574; border-radius: 50%; }
+.engine-status.connected > span { background: #a6bb7e; }
+.game-error { color: #e8aa92; font-size: 11px; line-height: 1.8; margin: 12px 0 0; }
+.move-list { padding: 0; margin: 16px 0 0; list-style: none; max-height: 160px; overflow-y: auto; }
+.move-list li { display: flex; justify-content: space-between; padding: 9px 0; color: #d5bd92; font-size: 12px; border-top: 1px solid #c3d1b512; }
+.move-list li span { color: #9da992; }
 .moves-empty { text-align: center; padding: 22px 0 9px; }
 .moves-empty > span { display: inline-grid; place-items: center; color: #a08f68; border: 1px solid #7b805344; width: 37px; height: 37px; border-radius: 50%; font: 22px "KaiTi", serif; }
 .moves-empty p { font-size: 11px; color: #b2bea6; margin: 14px 0 7px; }

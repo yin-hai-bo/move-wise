@@ -1,4 +1,31 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+mod game;
+
+use game::{GameService, GameSnapshot, Side};
+use std::sync::{Arc, Mutex};
+use tauri::Manager;
+
+struct GameState(Arc<Mutex<GameService>>);
+
+#[tauri::command]
+async fn game_new(state: tauri::State<'_, GameState>, player_side: Side) -> Result<GameSnapshot, String> {
+    let service = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || service.lock().map_err(|_| "棋局状态不可用。")?.new_game(player_side))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn game_make_move(state: tauri::State<'_, GameState>, game_id: u64, revision: usize, movement: String) -> Result<GameSnapshot, String> {
+    let service = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        service
+            .lock()
+            .map_err(|_| "棋局状态不可用。")?
+            .make_move(game_id, revision, movement)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
 #[tauri::command]
 fn greet(name: &str) -> String {
     format!("Hello, {}! You've been greeted from Rust!", name)
@@ -13,7 +40,22 @@ fn is_debug_build() -> bool {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet, is_debug_build])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .setup(|app| {
+            let mut engine = app.path().resource_dir()?.join("pikafish/pikafish.exe");
+            if cfg!(debug_assertions) && !engine.is_file() {
+                engine = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/pikafish/pikafish.exe");
+            }
+            app.manage(GameState(Arc::new(Mutex::new(GameService::new(engine)))));
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![greet, is_debug_build, game_new, game_make_move])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                if let Ok(mut service) = app.state::<GameState>().0.lock() {
+                    service.shutdown();
+                }
+            }
+        });
 }
