@@ -1,0 +1,57 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+
+const desktop = isTauri();
+defineEmits<{ requestClose: [] }>();
+const error = ref("");
+
+async function windowAction(action: "minimize" | "startDragging") {
+  if (!desktop) return;
+  error.value = "";
+  try {
+    await getCurrentWindow()[action]();
+  } catch {
+    error.value = "窗口操作失败，请重试。";
+  }
+}
+
+function dragWindow(event: MouseEvent) {
+  if (event.button !== 0 || event.detail !== 1) return;
+  if ((event.target as HTMLElement).closest("button")) return;
+  void windowAction("startDragging");
+}
+</script>
+
+<template>
+  <header class="window-titlebar" @mousedown="dragWindow" @dblclick.prevent>
+    <div class="window-title"><span class="window-title-text"><span class="window-title-chinese">弈知</span><span class="window-title-english">MOVE WISE</span></span></div>
+    <span v-if="error" class="window-error" role="alert">{{ error }}</span>
+    <div class="window-controls">
+      <button class="window-button" aria-label="最小化窗口" title="最小化" :disabled="!desktop" @click="windowAction('minimize')">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M1 6.5h10" /></svg>
+      </button>
+      <button class="window-button close-window" aria-label="关闭窗口" title="关闭" @click="$emit('requestClose')">
+        <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m1.5 1.5 9 9m0-9-9 9" /></svg>
+      </button>
+    </div>
+  </header>
+</template>
+
+<style scoped>
+.window-titlebar { position: sticky; top: 0; z-index: 50; height: var(--titlebar-height); display: flex; align-items: center; padding: 0 12px 0 24px; background: transparent; user-select: none; }
+.window-title { display: flex; align-items: center; pointer-events: none; }
+.window-title-text { display: flex; align-items: flex-end; gap: 10px; line-height: 1; }
+.window-title-chinese { color: #d5bd92; font-size: 17px; font-weight: 500; letter-spacing: 3px; }
+.window-title-english { padding-bottom: 1px; font-size: 9px; letter-spacing: 1.8px; color: #778574; }
+.window-error { margin-left: auto; color: #e8aa92; font-size: 11px; }
+.window-controls { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+.window-button { display: grid; place-items: center; width: 36px; height: 30px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #95a38d; }
+.window-button svg { stroke: currentColor; stroke-width: 1.1; fill: none; }
+.window-button:hover:enabled { color: #e8d2aa; background: #cad6b414; }
+.window-button.close-window:hover:enabled { color: #fff; background: #b6443b; }
+.window-button:active:enabled { transform: none; }
+.window-button:focus-visible { outline-offset: -4px; }
+.window-button:disabled { opacity: .45; cursor: default; }
+</style>

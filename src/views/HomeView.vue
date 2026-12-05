@@ -1,13 +1,22 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import type { GameOptions, Side } from "../types/game";
+
+const emit = defineEmits<{ startGame: [options: GameOptions]; requestExit: [] }>();
 
 const dialog = ref<HTMLDialogElement>();
-const panel = ref<"new" | "load" | "about" | "exit">("new");
-const side = ref("red");
+const panel = ref<"new" | "load" | "about">("new");
+const side = ref<Side>("red");
 const difficulty = ref("入门");
+const difficultyLevels = ["入门", "进阶", "挑战"];
+const difficultyIndex = computed({
+  get: () => difficultyLevels.indexOf(difficulty.value),
+  set: (value: number) => { difficulty.value = difficultyLevels[value]; },
+});
 const error = ref("");
+const githubUrl = "https://github.com/yin-hai-bo/move-wise";
 // 《百局象棋谱》七星聚会，初始局面，红先；谱载首着：炮二平四 (77 → 57)。
 // 来源：https://www.xiangqiqipu.com/Category/View-4467.html
 // DhtmlXQ_binit: 7999999949999999699977999931528540999999509942999999994738175899
@@ -29,40 +38,39 @@ const pieces = [
   { x: 5, y: 8, text: "卒", red: false },
 ];
 
-function openPanel(value: typeof panel.value) {
+async function openPanel(value: typeof panel.value) {
   panel.value = value;
   error.value = "";
+  await nextTick();
   dialog.value?.showModal();
 }
 
-async function exitApp() {
-  if (!isTauri()) {
-    error.value = "当前为网页预览，请关闭浏览器标签页退出。";
-    return;
-  }
+function startGame() {
+  dialog.value?.close();
+  emit("startGame", { side: side.value, difficulty: difficulty.value });
+}
+
+async function openGitHub(event: MouseEvent) {
+  if (!isTauri()) return;
+  event.preventDefault();
+  error.value = "";
   try {
-    await getCurrentWindow().close();
+    await openUrl(githubUrl);
   } catch {
-    error.value = "暂时无法退出，请使用窗口关闭按钮。";
+    error.value = "无法打开浏览器，请稍后重试。";
   }
 }
+
 </script>
 
 <template>
   <main class="lobby">
-    <header class="header">
-      <div class="brand"><span class="brand-seal">弈</span><span class="brand-name">弈知 <span>MOVEWISE</span></span></div>
-      <span class="header-caption">你的私人象棋教练</span>
-    </header>
-    <section class="hero" aria-labelledby="hero-title">
+    <section class="hero" aria-label="首页">
       <div class="hero-content">
-        <p class="eyebrow"><span /> AI XIANGQI COACH</p>
-        <h1 id="hero-title">落子有据。<br /><span>每一步，都更懂。</span></h1>
-        <p class="intro">与 AI 对弈，在复盘中进阶。<br />看懂一招的得失，也看见下一步的可能。</p>
         <nav class="actions" aria-label="主菜单">
-          <button class="action primary" @click="openPanel('new')"><span class="action-icon" aria-hidden="true">＋</span><span class="action-label">开始新局<small>与 AI 切磋，探索每一步</small></span><span class="action-arrow" aria-hidden="true">↗</span></button>
-          <button class="action secondary" @click="openPanel('load')"><svg class="folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11H3Z" /><path d="M3 10h18" /></svg><span class="action-label">加载存档<small>回到棋局，接着思考</small></span><span class="action-arrow" aria-hidden="true">→</span></button>
-          <div class="utility-actions"><button @click="openPanel('about')"><span aria-hidden="true">ⓘ</span> 关于弈知</button><span class="utility-divider" /><button @click="openPanel('exit')"><span aria-hidden="true">⏻</span> 退出</button></div>
+          <button class="action primary" @click="openPanel('new')"><span class="action-icon" aria-hidden="true">＋</span><span class="action-label">开始新局<small>与 AI 切磋，探索每一步</small></span></button>
+          <button class="action secondary" @click="openPanel('load')"><svg class="folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11H3Z" /><path d="M3 10h18" /></svg><span class="action-label">加载存档<small>回到棋局，接着思考</small></span></button>
+          <div class="utility-actions"><button @click="openPanel('about')"><span aria-hidden="true">ⓘ</span> 关于弈知</button><span class="utility-divider" /><button @click="emit('requestExit')"><span aria-hidden="true">⏻</span> 退出</button></div>
         </nav>
       </div>
       <div class="artwork" role="img" aria-label="《百局象棋谱》七星聚会初始局面，红先，箭头示意谱载首着炮二平四">
@@ -87,26 +95,28 @@ async function exitApp() {
             </g>
           </svg>
         </div>
-        <div class="art-caption"><span class="caption-line" /> 七星聚会 · 红先 <span>《百局象棋谱》 · 首着：炮二平四</span></div>
       </div>
     </section>
-    <footer class="footer"><span>UNDERSTAND EVERY MOVE.</span><span>弈知 <i /> v0.1.0</span></footer>
-    <dialog ref="dialog" class="modal" aria-labelledby="panel-title" @click="($event.target === dialog) && dialog?.close()">
+    <dialog ref="dialog" class="modal" aria-labelledby="panel-title">
       <button class="close-dialog" aria-label="关闭弹窗" @click="dialog?.close()">×</button>
       <template v-if="panel === 'new'">
         <p class="eyebrow">A NEW PERSPECTIVE</p><h2 id="panel-title">开启一局新的思考</h2><p class="modal-description">选择你的执棋方与陪练难度。</p>
-        <fieldset><legend>执棋方</legend><div class="choices"><label v-for="option in [{ value: 'red', label: '执红 · 先手' }, { value: 'black', label: '执黑 · 后手' }]" :key="option.value" :class="{ selected: side === option.value }"><input v-model="side" type="radio" name="side" :value="option.value" />{{ option.label }}</label></div></fieldset>
-        <fieldset><legend>陪练难度</legend><div class="choices"><label v-for="level in ['入门', '进阶', '挑战']" :key="level" :class="{ selected: difficulty === level }"><input v-model="difficulty" type="radio" name="difficulty" :value="level" />{{ level }}</label></div></fieldset>
-        <p class="development-note">对弈功能尚未接入，当前可预览新局设置。</p><button class="modal-primary" disabled>开始对弈 · 敬请期待</button>
+        <fieldset><legend>执棋方</legend><div class="choices"><label v-for="option in [{ value: 'red', label: '执红 · 先手' }, { value: 'black', label: '执黑 · 后手' }]" :key="option.value" :class="{ selected: side === option.value }"><input v-model="side" type="radio" name="side" :value="option.value" />{{ option.label }}<span class="side-piece" :class="`side-piece-${option.value}`" aria-hidden="true">{{ option.value === 'red' ? '帅' : '将' }}</span></label></div></fieldset>
+        <fieldset>
+          <legend>陪练难度</legend>
+          <div class="difficulty-slider">
+            <input v-model.number="difficultyIndex" type="range" min="0" max="2" step="1" list="difficulty-ticks" aria-label="陪练难度" :aria-valuetext="difficulty" />
+            <datalist id="difficulty-ticks"><option v-for="(level, index) in difficultyLevels" :key="level" :value="index" /></datalist>
+            <div class="difficulty-labels" aria-hidden="true"><span v-for="level in difficultyLevels" :key="level" :class="{ selected: difficulty === level }">{{ level }}</span></div>
+          </div>
+        </fieldset>
+        <p class="development-note">先进入棋盘，走棋与引擎分析功能即将接入。</p><button class="modal-primary start-game" @click="startGame">开始对弈 →</button>
       </template>
       <template v-else-if="panel === 'load'">
         <p class="eyebrow">CONTINUE YOUR JOURNEY</p><h2 id="panel-title">回到你的棋局</h2><div class="empty-state"><span>棋</span><h3>让每一局思考，都有迹可循</h3><p>存档功能将在对局功能接入后开放。<br />届时可在这里继续对局、回看与复盘。</p></div>
       </template>
       <template v-else-if="panel === 'about'">
-        <p class="eyebrow">ABOUT MOVEWISE</p><h2 id="panel-title">弈知 <span class="version">v0.1.0</span></h2><p class="about-slogan">Understand Every Move.</p><p class="modal-description">为每一个想下得更明白的人。<br />通过人机对弈、逐步分析与复盘，理解着法背后的思路，让每一局都成为下一次进步的起点。</p><div class="about-tags"><span>人机对弈</span><span>着法解析</span><span>复盘学习</span></div>
-      </template>
-      <template v-else>
-        <p class="eyebrow">UNTIL THE NEXT MOVE</p><h2 id="panel-title">暂别棋盘？</h2><p class="modal-description">休息一下，下次再续新的思考。</p><p v-if="error" role="alert" class="development-note">{{ error }}</p><div class="exit-actions"><button class="modal-secondary" @click="dialog?.close()">再留一会</button><button class="modal-primary" @click="exitApp">退出弈知</button></div>
+        <p class="eyebrow">ABOUT MOVEWISE</p><h2 id="panel-title">弈知 <span class="version">v0.1.0</span></h2><p class="about-slogan">Understand Every Move.</p><p class="modal-description">为每一个想下得更明白的人。<br />通过人机对弈、逐步分析与复盘，理解着法背后的思路，让每一局都成为下一次进步的起点。</p><p class="about-github"><a :href="githubUrl" target="_blank" rel="noopener noreferrer" @click="openGitHub">https://github.com/yin-hai-bo/move-wise</a></p><p v-if="error" class="development-note" role="alert">{{ error }}</p>
       </template>
     </dialog>
   </main>
