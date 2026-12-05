@@ -1,0 +1,2 @@
+- 每次修改 Rust 代码后，都必须使用 `cargo fmt` 格式化代码（本项目执行 `cargo fmt --manifest-path src-tauri/Cargo.toml`）。
+- 每次改动后暂不提交，等待审核。
