@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { displayPoint, moveAtPoint, piecesFromFen, squareAtPoint } from "../chess/board";
 import type { Side } from "../types/game";
 
-const props = defineProps<{ side: Side; fen: string; selected: string | null; legalMoves: string[]; interactive: boolean; lastMove?: string }>();
+const props = defineProps<{ side: Side; fen: string; selected: string | null; legalMoves: string[]; interactive: boolean; lastMove?: string; annotationMove?: string; markedSquares?: string[] }>();
 const emit = defineEmits<{ squareClick: [square: string]; pieceDrop: [movement: string | null] }>();
 const board = ref<SVGSVGElement>();
 const drag = ref<{ pointerId: number; square: string; startX: number; startY: number; offsetX: number; offsetY: number; x: number; y: number; moving: boolean } | null>(null);
@@ -21,6 +21,16 @@ const dropTarget = computed(() => {
 });
 const lastSquares = computed(() => props.lastMove ? [props.lastMove.slice(0, 2), props.lastMove.slice(2)] : []);
 const squares = Array.from({ length: 90 }, (_, index) => `${String.fromCharCode(97 + index % 9)}${Math.floor(index / 9)}`);
+const annotation = computed(() => {
+  if (!props.annotationMove) return null;
+  const from = displayPoint(props.annotationMove.slice(0, 2), props.side);
+  const to = displayPoint(props.annotationMove.slice(2), props.side);
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  if (!distance) return null;
+  const dx = (to.x - from.x) / distance;
+  const dy = (to.y - from.y) / distance;
+  return { x1: from.x + dx * 24, y1: from.y + dy * 24, x2: to.x - dx * 29, y2: to.y - dy * 29 };
+});
 
 function canFocus(square: string) {
   return props.interactive && (targets.value.includes(square) || pieces.value.some(piece => piece.square === square && piece.side === props.side));
@@ -116,6 +126,7 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
     <defs>
       <linearGradient id="board-wood" x2="1" y2="1"><stop stop-color="#e9d4a8" /><stop offset="1" stop-color="#c8ab78" /></linearGradient>
       <radialGradient id="game-piece"><stop stop-color="#fff1d4" /><stop offset="1" stop-color="#dcc297" /></radialGradient>
+      <marker id="coach-arrow-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#467b76" /></marker>
     </defs>
     <rect x="2" y="2" width="536" height="596" rx="12" fill="#5f5139" />
     <rect x="8" y="8" width="524" height="584" rx="8" fill="url(#board-wood)" />
@@ -136,6 +147,7 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
     </g>
     <rect v-for="square in lastSquares" :key="`last-${square}`" :x="displayPoint(square, side).x - 26" :y="displayPoint(square, side).y - 26" width="52" height="52" rx="4" class="last-move" />
     <circle v-if="dropTarget" :cx="dropTarget.x" :cy="dropTarget.y" r="26" class="drop-target" />
+    <circle v-for="square in markedSquares ?? []" :key="`mark-${square}`" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" r="27" class="coach-mark" />
     <g v-for="piece in displayedPieces" :key="piece.square" class="chess-piece" :class="[piece.side, { lifted: piece.square === pickedSquare }]" :data-side="piece.side" :data-row="piece.row" :data-column="piece.column" :transform="pieceTransform(piece)">
       <ellipse v-if="piece.square === pickedSquare" cy="6" rx="22" ry="7" class="lift-shadow" />
       <g class="piece-body">
@@ -146,6 +158,7 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
     </g>
     <circle v-for="square in targets" :key="`target-${square}`" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" :r="pieces.some(piece => piece.square === square) ? 26 : 6" class="legal-target" :class="{ capture: pieces.some(piece => piece.square === square) }" />
     <circle v-for="square in squares" :key="square" class="square-hit" :class="{ actionable: canFocus(square) }" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" r="26" :data-square="square" :role="canFocus(square) ? 'button' : undefined" :tabindex="canFocus(square) ? 0 : undefined" :aria-label="canFocus(square) ? squareLabel(square) : undefined" @keydown.enter.prevent="canFocus(square) && emit('squareClick', square)" @keydown.space.prevent="canFocus(square) && emit('squareClick', square)" />
+    <line v-if="annotation" v-bind="annotation" class="coach-arrow" marker-end="url(#coach-arrow-head)" />
   </svg>
 </template>
 
@@ -167,6 +180,8 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
 .legal-target { fill: #395e41bb; pointer-events: none; }
 .legal-target.capture { fill: none; stroke: #a43e2e; stroke-width: 3; }
 .drop-target { fill: #506b4644; stroke: #58734c; stroke-width: 2; pointer-events: none; }
+.coach-mark { fill: #467b7644; stroke: #467b76bb; stroke-width: 2; pointer-events: none; }
+.coach-arrow { stroke: #467b76; stroke-width: 5; stroke-linecap: round; pointer-events: none; }
 .square-hit { fill: transparent; outline: none; }
 .square-hit.actionable { cursor: pointer; }
 .dragging, .dragging .square-hit { cursor: grabbing; }
