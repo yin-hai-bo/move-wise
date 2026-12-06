@@ -2,23 +2,26 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import ChessBoard from "../components/ChessBoard.vue";
-import StudyPanelPrototype from "../components/StudyPanelPrototype.vue";
-import type { BoardPreview } from "../chess/coachPrototype";
+import StudyPanel from "../components/StudyPanel.vue";
 import { piecesFromFen, selectPiece, START_FEN } from "../chess/board";
 import { playDeniedSound } from "../audio/feedback";
-import type { GameOptions, GameSnapshot } from "../types/game";
+import type { BoardPreview, GameOptions, GameSnapshot, PositionAnalysis } from "../types/game";
 
-const props = defineProps<{ options: GameOptions; prototype?: boolean }>();
+const props = defineProps<{ options: GameOptions }>();
 defineEmits<{ back: [] }>();
 const snapshot = ref<GameSnapshot | null>(null);
 const positions = ref<GameSnapshot[]>([]);
+const analyses = ref<PositionAnalysis[]>([]);
+const analysisBusy = ref(false);
+const analysisError = ref("");
+let analysisRequest = 0;
 const preview = ref<BoardPreview | null>(null);
 const selected = ref<string | null>(null);
 const busy = ref(true);
 const error = ref("");
 let active = true;
 
-const canPlay = computed(() => !preview.value && !busy.value && snapshot.value?.result === "ongoing" && snapshot.value.turn === props.options.side);
+const canPlay = computed(() => (!preview.value || preview.value.readOnly === false) && !busy.value && snapshot.value?.result === "ongoing" && snapshot.value.turn === props.options.side);
 const lastMove = computed(() => snapshot.value?.moves[snapshot.value.moves.length - 1]);
 const turnText = computed(() => {
   if (!snapshot.value) return busy.value ? "正在准备棋局…" : "棋局未连接";
@@ -29,8 +32,30 @@ const turnText = computed(() => {
 });
 
 function acceptSnapshot(state: GameSnapshot) {
+  analysisRequest++;
+  analysisBusy.value = false;
+  analysisError.value = "";
   snapshot.value = state;
   positions.value.push(state);
+}
+
+async function requestAnalysis(revision: number) {
+  const state = snapshot.value;
+  if (!active || !state) return;
+  const request = ++analysisRequest;
+  analysisError.value = "";
+  if (analyses.value.some(item => item.revision === revision)) { analysisBusy.value = false; return; }
+  analysisBusy.value = true;
+  try {
+    const result = await invoke<PositionAnalysis[]>("game_analyze", { gameId: state.game_id, revision });
+    if (active && request === analysisRequest && snapshot.value?.game_id === state.game_id) {
+      analyses.value = [...analyses.value.filter(old => !result.some(item => item.revision === old.revision)), ...result];
+    }
+  } catch (cause) {
+    if (active && request === analysisRequest) analysisError.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    if (active && request === analysisRequest) analysisBusy.value = false;
+  }
 }
 
 function showPreview(position: BoardPreview | null) {
@@ -54,7 +79,6 @@ async function engineTurn() {
 }
 
 async function startGame() {
-  if (props.prototype) { busy.value = false; return; }
   busy.value = true;
   error.value = "";
   try {
@@ -65,6 +89,7 @@ async function startGame() {
       return;
     }
     positions.value = [];
+    analyses.value = [];
     acceptSnapshot(state);
     await engineTurn();
   } catch (cause) {
@@ -116,6 +141,9 @@ async function makeMove(movement: string) {
   const state = snapshot.value;
   if (!canPlay.value || !state || !state.legal_moves.includes(movement)) return;
   busy.value = true;
+  analysisRequest++;
+  analysisBusy.value = false;
+  analysisError.value = "";
   error.value = "";
   try {
     const next = await invoke<GameSnapshot>("game_make_move", { gameId: state.game_id, revision: state.revision, movement });
@@ -137,13 +165,13 @@ async function makeMove(movement: string) {
     <div class="game-layout">
       <section class="board-area" aria-label="对弈棋盘">
         <div class="board-column">
-          <div v-if="preview" class="board-preview-label" aria-live="polite">{{ preview.label }}<span>仅供查看</span></div>
-          <ChessBoard :side="preview?.side ?? options.side" :fen="preview?.fen ?? snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="preview ? [] : snapshot?.legal_moves ?? []" :interactive="canPlay" :last-move="preview ? preview.lastMove : lastMove" :annotation-move="preview?.arrow" :marked-squares="preview?.marks" @square-click="selectSquare" @piece-drop="dropPiece" />
+          <div v-if="preview?.label" class="board-preview-label" aria-live="polite">{{ preview.label }}<span>{{ preview.readOnly === false ? '可继续行棋' : '仅供查看' }}</span></div>
+          <ChessBoard :side="preview?.side ?? options.side" :fen="preview?.fen ?? snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="canPlay ? snapshot?.legal_moves ?? [] : []" :interactive="canPlay" :last-move="preview ? preview.lastMove : lastMove" :annotation-move="preview?.arrow" :marked-squares="preview?.marks" @square-click="selectSquare" @piece-drop="dropPiece" />
         </div>
       </section>
 
       <aside class="study-panel" aria-label="棋局与学习信息">
-        <StudyPanelPrototype :options="options" :snapshot="snapshot" :positions="positions" :busy="busy" :error="error" :status="turnText" :prototype="prototype" @preview="showPreview" @retry="snapshot ? engineTurn() : startGame()" />
+        <StudyPanel :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @retry="snapshot ? engineTurn() : startGame()" />
         <button class="back-home" @click="$emit('back')">← 返回首页</button>
       </aside>
     </div>

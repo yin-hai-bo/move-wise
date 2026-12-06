@@ -1,6 +1,7 @@
-use crate::engine::{self, Difficulty, SearchControl};
+use crate::engine::{self, Difficulty, Evaluation, Score, SearchControl};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     io::{BufRead, BufReader, Write},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
@@ -58,6 +59,49 @@ pub struct SearchRequest {
 impl SearchRequest {
     pub fn run(&self) -> Result<String, String> {
         engine::search(&self.engine_path, &self.game.moves, self.difficulty, &self.cancelled)
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AnalysisStep {
+    movement: String,
+    fen: String,
+    in_check: bool,
+    result: GameResult,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct PositionAnalysis {
+    #[serde(flatten)]
+    snapshot: GameSnapshot,
+    score: Option<Score>,
+    depth: u32,
+    nodes: u64,
+    line: Vec<AnalysisStep>,
+}
+
+pub struct AnalysisRequest {
+    engine_path: PathBuf,
+    game_id: u64,
+    control: Arc<SearchControl>,
+    positions: Vec<GameSnapshot>,
+    cached: Vec<PositionAnalysis>,
+}
+
+impl AnalysisRequest {
+    pub fn run(&self) -> Result<Vec<Option<Evaluation>>, String> {
+        self.positions
+            .iter()
+            .map(|position| {
+                if self.control.is_cancelled() {
+                    return Err("分析已取消。".into());
+                }
+                if position.position.result != GameResult::Ongoing {
+                    return Ok(None);
+                }
+                engine::analyze(&self.engine_path, &position.moves, &self.control).map(Some)
+            })
+            .collect()
     }
 }
 
@@ -143,6 +187,8 @@ pub struct GameService {
     difficulty: Difficulty,
     cancelled: Arc<SearchControl>,
     thinking: bool,
+    analysis_control: Arc<SearchControl>,
+    analyses: BTreeMap<usize, PositionAnalysis>,
 }
 
 impl GameService {
@@ -155,6 +201,8 @@ impl GameService {
             difficulty: Difficulty::Beginner,
             cancelled: Arc::new(SearchControl::default()),
             thinking: false,
+            analysis_control: Arc::new(SearchControl::default()),
+            analyses: BTreeMap::new(),
         }
     }
 
@@ -211,6 +259,7 @@ impl GameService {
         let game_id = current.game_id;
         moves.push(movement);
         let position = self.query(&moves)?;
+        self.analysis_control.cancel();
         let snapshot = GameSnapshot {
             game_id,
             revision: moves.len(),
@@ -261,8 +310,114 @@ impl GameService {
         }
     }
 
+    pub fn prepare_analysis(&mut self, game_id: u64, revision: usize) -> Result<AnalysisRequest, String> {
+        let current = self.current.as_ref().ok_or("请先开始新局。")?.clone();
+        if current.game_id != game_id || revision > current.revision {
+            return Err("分析局面与当前棋局不匹配。".into());
+        }
+        self.analysis_control.cancel();
+        self.analysis_control = Arc::new(SearchControl::default());
+        let mut positions = Vec::new();
+        let mut cached = Vec::new();
+        // Include the two preceding plies so both players' moves can be compared.
+        for ply in revision.saturating_sub(2)..=revision {
+            if let Some(analysis) = self.analyses.get(&ply) {
+                cached.push(analysis.clone());
+            } else {
+                let moves = current.moves[..ply].to_vec();
+                let position = self.query(&moves)?;
+                positions.push(GameSnapshot {
+                    game_id,
+                    revision: ply,
+                    player_side: current.player_side,
+                    moves,
+                    position,
+                });
+            }
+        }
+        Ok(AnalysisRequest {
+            engine_path: self.engine_path.clone(),
+            game_id,
+            control: Arc::clone(&self.analysis_control),
+            positions,
+            cached,
+        })
+    }
+
+    pub fn finish_analysis(
+        &mut self,
+        request: AnalysisRequest,
+        evaluations: Result<Vec<Option<Evaluation>>, String>,
+    ) -> Result<Vec<PositionAnalysis>, String> {
+        if request.control.is_cancelled()
+            || !Arc::ptr_eq(&request.control, &self.analysis_control)
+            || self.current.as_ref().is_none_or(|current| current.game_id != request.game_id)
+        {
+            return Err("棋局已变化，分析结果已丢弃。".into());
+        }
+        let evaluations = evaluations?;
+        if evaluations.len() != request.positions.len() {
+            return Err("分析结果不完整。".into());
+        }
+        let mut results = request.cached;
+        for (snapshot, evaluation) in request.positions.into_iter().zip(evaluations) {
+            let mut line = Vec::new();
+            let (score, depth, nodes) = if let Some(evaluation) = evaluation {
+                let score = if snapshot.position.turn == snapshot.player_side {
+                    evaluation.score
+                } else {
+                    evaluation.score.reversed()
+                };
+                let mut moves = snapshot.moves.clone();
+                let mut position = snapshot.position.clone();
+                for movement in evaluation.pv.into_iter().take(5) {
+                    if position.result != GameResult::Ongoing {
+                        break;
+                    }
+                    if !position.legal_moves.contains(&movement) {
+                        if line.is_empty() {
+                            return Err("引擎分析的首着不合法。".into());
+                        }
+                        break;
+                    }
+                    moves.push(movement.clone());
+                    position = self.query(&moves)?;
+                    line.push(AnalysisStep {
+                        movement,
+                        fen: position.fen.clone(),
+                        in_check: position.in_check,
+                        result: position.result.clone(),
+                    });
+                }
+                if line.is_empty() {
+                    return Err("引擎分析没有可用的变化线。".into());
+                }
+                (Some(score), evaluation.depth, evaluation.nodes)
+            } else {
+                if snapshot.position.result == GameResult::Ongoing {
+                    return Err("引擎未返回评分。".into());
+                }
+                ((snapshot.position.result == GameResult::Draw).then_some(Score::Cp(0)), 0, 0)
+            };
+            results.push(PositionAnalysis {
+                snapshot,
+                score,
+                depth,
+                nodes,
+                line,
+            });
+        }
+        for analysis in &results {
+            self.analyses.insert(analysis.snapshot.revision, analysis.clone());
+        }
+        results.sort_by_key(|analysis| analysis.snapshot.revision);
+        Ok(results)
+    }
+
     pub fn shutdown(&mut self) {
         self.cancelled.cancel();
+        self.analysis_control.cancel();
+        self.analyses.clear();
         self.current = None;
         self.thinking = false;
         self.engine = None;
@@ -450,5 +605,127 @@ mod tests {
                 service.end_game(state.game_id);
             }
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn real_analysis_normalizes_scores_validates_lines_and_reuses_cache() {
+        for side in [Side::Red, Side::Black] {
+            let mut service = service();
+            let state = service.new_game(side, Difficulty::Beginner).unwrap();
+            let request = service.prepare_analysis(state.game_id, 0).unwrap();
+            let evaluations = request.run().unwrap();
+            let raw = evaluations[0].as_ref().unwrap();
+            let expected = if side == Side::Red {
+                raw.score.clone()
+            } else {
+                raw.score.reversed()
+            };
+            let results = service.finish_analysis(request, Ok(evaluations)).unwrap();
+            assert_eq!(results[0].score, Some(expected));
+            assert!(results[0].depth > 0);
+            assert!(!results[0].line.is_empty());
+            let mut moves = Vec::new();
+            for step in &results[0].line {
+                let before = service.query(&moves).unwrap();
+                assert!(before.legal_moves.contains(&step.movement));
+                moves.push(step.movement.clone());
+                assert_eq!(service.query(&moves).unwrap().fen, step.fen);
+            }
+            assert_eq!(service.current.as_ref().unwrap().revision, 0);
+            let cached = service.prepare_analysis(state.game_id, 0).unwrap();
+            assert!(cached.positions.is_empty());
+            assert_eq!(service.finish_analysis(cached, Ok(vec![])).unwrap().len(), 1);
+            if side == Side::Red {
+                service.make_move(state.game_id, 0, "h2e2".into()).unwrap();
+                let request = service.prepare_search(state.game_id, 1).unwrap();
+                service.finish_search(request, Ok("h9g7".into())).unwrap();
+            } else {
+                let request = service.prepare_search(state.game_id, 0).unwrap();
+                service.finish_search(request, Ok("h2e2".into())).unwrap();
+                service.make_move(state.game_id, 1, "h9g7".into()).unwrap();
+            }
+            let request = service.prepare_analysis(state.game_id, 2).unwrap();
+            assert_eq!(request.positions.len(), 2);
+            let evaluations = request.run().unwrap();
+            let expected: Vec<_> = request
+                .positions
+                .iter()
+                .zip(&evaluations)
+                .map(|(position, evaluation)| {
+                    let score = &evaluation.as_ref().unwrap().score;
+                    if position.position.turn == side {
+                        score.clone()
+                    } else {
+                        score.reversed()
+                    }
+                })
+                .collect();
+            let results = service.finish_analysis(request, Ok(evaluations)).unwrap();
+            assert_eq!(results.len(), 3);
+            assert_eq!(results[1].score.as_ref(), Some(&expected[0]));
+            assert_eq!(results[2].score.as_ref(), Some(&expected[1]));
+            assert_eq!(service.current.as_ref().unwrap().revision, 2);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn moving_leaving_and_new_analysis_requests_cancel_old_analysis() {
+        let mut service = service();
+        let state = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
+        let old = service.prepare_analysis(state.game_id, 0).unwrap();
+        let fresh = service.prepare_analysis(state.game_id, 0).unwrap();
+        assert!(old.control.is_cancelled());
+        assert!(service.finish_analysis(old, Ok(vec![])).is_err());
+        std::thread::scope(|scope| {
+            let running = scope.spawn(|| fresh.run());
+            std::thread::sleep(Duration::from_millis(50));
+            service.make_move(state.game_id, 0, "b0a2".into()).unwrap();
+            assert!(fresh.control.is_cancelled());
+            assert!(running.join().unwrap().is_err());
+        });
+        assert!(service.finish_analysis(fresh, Ok(vec![])).is_err());
+        let request = service.prepare_analysis(state.game_id, 1).unwrap();
+        service.end_game(state.game_id);
+        assert!(request.control.is_cancelled());
+        assert!(service.finish_analysis(request, Ok(vec![])).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn terminal_analysis_needs_no_search_and_invalid_pv_is_not_published() {
+        let mut service = service();
+        let state = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
+        let request = service.prepare_analysis(state.game_id, 0).unwrap();
+        let invalid = Evaluation {
+            depth: 1,
+            nodes: 1,
+            score: Score::Cp(10),
+            pv: vec!["a0a9".into()],
+        };
+        assert!(service.finish_analysis(request, Ok(vec![Some(invalid)])).is_err());
+        assert!(service.analyses.is_empty());
+        let moves = "b0a2 b9a7 a2b0 a7b9 b0a2 b9a7 a2b0 a7b9"
+            .split_whitespace()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let position = service.query(&moves).unwrap();
+        service.current = Some(GameSnapshot {
+            game_id: state.game_id,
+            revision: moves.len(),
+            player_side: Side::Red,
+            moves,
+            position,
+        });
+        let mut request = service.prepare_analysis(state.game_id, 8).unwrap();
+        request.positions.retain(|position| position.revision == 8);
+        request.engine_path = PathBuf::from("no-engine-needed.exe");
+        let evaluations = request.run().unwrap();
+        assert!(evaluations[0].is_none());
+        let result = service.finish_analysis(request, Ok(evaluations)).unwrap();
+        assert_eq!(result[0].snapshot.position.result, GameResult::Draw);
+        assert_eq!(result[0].score, Some(Score::Cp(0)));
+        assert!(result[0].line.is_empty());
     }
 }

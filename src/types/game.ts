@@ -19,3 +19,29 @@ export interface GameSnapshot {
   applied_moves: number;
   legal_moves: string[];
 }
+
+export type EngineScore = { kind: "cp" | "mate"; value: number };
+
+export interface AnalysisStep {
+  movement: string;
+  fen: string;
+  in_check: boolean;
+  result: GameSnapshot["result"];
+}
+
+export interface PositionAnalysis extends GameSnapshot {
+  score: EngineScore | null;
+  depth: number;
+  nodes: number;
+  line: AnalysisStep[];
+}
+
+export interface BoardPreview {
+  readOnly?: boolean;
+  fen: string;
+  side: Side;
+  lastMove?: string;
+  arrow?: string;
+  marks?: string[];
+  label?: string;
+}

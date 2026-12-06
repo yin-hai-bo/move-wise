@@ -31,6 +31,68 @@ impl Difficulty {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case")]
+pub enum Score {
+    Cp(i32),
+    Mate(i32),
+}
+
+impl Score {
+    pub fn reversed(&self) -> Self {
+        match self {
+            Self::Cp(value) => Self::Cp(value.saturating_neg()),
+            Self::Mate(value) => Self::Mate(value.saturating_neg()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Evaluation {
+    pub depth: u32,
+    pub nodes: u64,
+    pub score: Score,
+    pub pv: Vec<String>,
+}
+
+fn valid_move(movement: &str) -> bool {
+    let bytes = movement.as_bytes();
+    bytes.len() == 4
+        && [0, 2].iter().all(|&index| (b'a'..=b'i').contains(&bytes[index]))
+        && [1, 3].iter().all(|&index| bytes[index].is_ascii_digit())
+}
+
+fn parse_info(line: &str) -> Option<Evaluation> {
+    let words: Vec<_> = line.split_whitespace().collect();
+    if words.first() != Some(&"info") || words.contains(&"string") || words.contains(&"lowerbound") || words.contains(&"upperbound") {
+        return None;
+    }
+    let field = |name: &str| words.windows(2).find(|pair| pair[0] == name).map(|pair| pair[1]);
+    if field("multipv").is_some_and(|value| value != "1") {
+        return None;
+    }
+    let index = words.iter().position(|word| *word == "score")?;
+    let value = words.get(index + 2)?.parse().ok()?;
+    let score = match *words.get(index + 1)? {
+        "cp" => Score::Cp(value),
+        "mate" => Score::Mate(value),
+        _ => return None,
+    };
+    let pv: Vec<String> = words[words.iter().position(|word| *word == "pv")? + 1..]
+        .iter()
+        .map(|word| word.to_string())
+        .collect();
+    if pv.is_empty() || !pv.iter().all(|movement| valid_move(movement)) {
+        return None;
+    }
+    Some(Evaluation {
+        depth: field("depth")?.parse().ok()?,
+        nodes: field("nodes")?.parse().ok()?,
+        score,
+        pv,
+    })
+}
+
 #[derive(Default)]
 pub struct SearchControl {
     cancelled: AtomicBool,
@@ -99,7 +161,7 @@ impl UciProcess {
             .map_err(|error| format!("对弈引擎通信失败：{error}"))
     }
 
-    fn wait_for<T>(&self, timeout: Duration, parse: impl Fn(&str) -> Option<T>) -> Result<T, String> {
+    fn wait_for<T>(&self, timeout: Duration, mut parse: impl FnMut(&str) -> Option<T>) -> Result<T, String> {
         let deadline = Instant::now() + timeout;
         loop {
             if self.control.is_cancelled() {
@@ -134,7 +196,12 @@ impl Drop for UciProcess {
     }
 }
 
-pub fn search(path: &Path, moves: &[String], difficulty: Difficulty, control: &Arc<SearchControl>) -> Result<String, String> {
+fn run_search(
+    path: &Path,
+    moves: &[String],
+    limits: (u32, u32, u64),
+    control: &Arc<SearchControl>,
+) -> Result<(String, Option<Evaluation>), String> {
     if control.is_cancelled() {
         return Err("搜索已取消。".into());
     }
@@ -152,25 +219,62 @@ pub fn search(path: &Path, moves: &[String], difficulty: Difficulty, control: &A
     engine.send("isready")?;
     engine.wait_for(Duration::from_secs(10), |line| (line == "readyok").then_some(()))?;
     engine.send(&format!("position startpos moves {}", moves.join(" ")))?;
-    let (depth, nodes, milliseconds) = difficulty.limits();
+    let (depth, nodes, milliseconds) = limits;
     engine.send(&format!("go depth {depth} nodes {nodes} movetime {milliseconds}"))?;
+    let mut evaluation = None;
     let movement = engine.wait_for(Duration::from_millis(milliseconds + 5000), |line| {
+        if let Some(info) = parse_info(line) {
+            evaluation = Some(info);
+        }
         let mut words = line.split_whitespace();
         (words.next() == Some("bestmove")).then(|| words.next().unwrap_or("").to_owned())
     })?;
-    let bytes = movement.as_bytes();
-    if bytes.len() != 4
-        || ![0, 2].iter().all(|&index| (b'a'..=b'i').contains(&bytes[index]))
-        || ![1, 3].iter().all(|&index| bytes[index].is_ascii_digit())
-    {
+    if !valid_move(&movement) {
         return Err("对弈引擎未返回有效着法，请重试。".into());
     }
-    Ok(movement)
+    Ok((movement, evaluation))
+}
+
+pub fn search(path: &Path, moves: &[String], difficulty: Difficulty, control: &Arc<SearchControl>) -> Result<String, String> {
+    run_search(path, moves, difficulty.limits(), control).map(|(movement, _)| movement)
+}
+
+pub fn analyze(path: &Path, moves: &[String], control: &Arc<SearchControl>) -> Result<Evaluation, String> {
+    let (movement, evaluation) = run_search(path, moves, (18, 500_000, 1000), control)?;
+    evaluation
+        .filter(|info| info.pv.first() == Some(&movement))
+        .ok_or_else(|| "引擎未返回一致的评分与变化线，请重新分析。".into())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parses_exact_primary_scores_and_variations_only() {
+        let cp = parse_info("info depth 12 seldepth 18 multipv 1 score cp -43 nodes 12345 time 100 pv h2e2 h9g7").unwrap();
+        assert_eq!(cp.score, Score::Cp(-43));
+        assert_eq!(cp.depth, 12);
+        assert_eq!(cp.nodes, 12345);
+        assert_eq!(cp.pv, ["h2e2", "h9g7"]);
+        assert_eq!(
+            parse_info("info depth 5 score mate -3 nodes 99 pv a0a1").unwrap().score,
+            Score::Mate(-3)
+        );
+        for line in [
+            "info string score cp 1 pv a0a1",
+            "info depth 8 multipv 2 score cp 10 nodes 1 pv a0a1",
+            "info depth 8 score cp 10 lowerbound nodes 1 pv a0a1",
+            "info depth 8 score cp 10 upperbound nodes 1 pv a0a1",
+            "info depth 8 score cp bad nodes 1 pv a0a1",
+            "info depth 8 score cp 10 nodes 1",
+            "info depth 8 score cp 10 nodes 1 pv 0000",
+        ] {
+            assert!(parse_info(line).is_none(), "{line}");
+        }
+        assert_eq!(Score::Cp(45).reversed(), Score::Cp(-45));
+        assert_eq!(Score::Mate(-3).reversed(), Score::Mate(3));
+    }
 
     #[test]
     fn difficulty_budgets_increase() {
