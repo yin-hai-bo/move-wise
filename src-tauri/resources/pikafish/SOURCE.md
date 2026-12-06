@@ -10,7 +10,10 @@ License: GPL-3.0-or-later (see COPYING.txt and source headers).
 
 Pikafish-source.zip contains the corresponding modified source and build instructions.
 The executable and ZIP are prepared local artifacts, excluded from Git but included in the application resources.
-Run `pnpm engine:prepare` from the MoveWise repository to prepare them from the sibling Pikafish checkout.
+Run `pnpm engine:prepare` from the MoveWise repository to download and verify the pinned release assets.
+Release: https://github.com/yin-hai-bo/move-wise/releases/tag/pikafish-rules-v1
+Source ZIP SHA-256: 6b875146f45aebae6241b6813e1df7275450522b6159fe43e175ffe5ca8d9cf3
+For local engine development, pass `-EngineRepository <path>` to prepare from a verified source checkout instead.
 The MoveWise repository also records the change as a Git patch under third_party/pikafish/patches/.
 The --rules entry point returns JSON for legal moves and history-based adjudication.
 No search or rules algorithms have been modified. The normal UCI entry point remains available.

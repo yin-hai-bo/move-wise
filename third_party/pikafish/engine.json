@@ -1,4 +1,6 @@
 {
+  "releaseUrl": "https://github.com/yin-hai-bo/move-wise/releases/download/pikafish-rules-v1",
+  "sourceSha256": "6b875146f45aebae6241b6813e1df7275450522b6159fe43e175ffe5ca8d9cf3",
   "sourceTree": "9648e9832704612d034c1c24409b9b4924604838",
   "binarySha256": "5491981f71abf96bc36578555aa0809f813bd234ad058be6a7d5bb35adc79503"
 }

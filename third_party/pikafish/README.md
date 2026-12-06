@@ -38,19 +38,19 @@ git -C Pikafish-movewise am "<MoveWise>/third_party/pikafish/patches/0001-add-st
 - `COPYING.txt`、`SOURCE.md`：由 Git 管理。
 - 本目录的补丁、`engine.json` 和项目的准备脚本：由 Git 管理。
 
-默认使用 MoveWise 同级的 `Pikafish` 仓库（当前机器为 `C:\dev\Pikafish`）：
+默认从固定的 GitHub Release 下载 EXE 和完整源码 ZIP，并按照 `engine.json` 校验两者的 SHA-256。匹配的本地文件直接复用，无需网络：
 
 ```powershell
 pnpm engine:prepare
 ```
 
-其他位置使用：
+开发引擎时，可显式指定本地仓库，此模式不会下载：
 
 ```powershell
 pnpm engine:prepare -EngineRepository "D:\src\Pikafish"
 ```
 
-准备脚本不修改源仓库。它检查源码树版本、已跟踪文件是否干净及 EXE 的 SHA-256，再复制程序并从该源码提交生成 ZIP。源码树相同即可，允许 `git am` 后提交编号变化。
+本地模式不修改源仓库。它检查源码树版本、已跟踪文件是否干净及 EXE 的 SHA-256，再复制程序并从该源码提交生成 ZIP。源码树相同即可，允许 `git am` 后提交编号变化。ZIP 元数据可能随提交变化，本地模式不要求 ZIP 的字节校验值与 Release 附件相同。
 
 脚本不自动安装工具或重新编译。尚未构建时，按前述恢复步骤取得源码，在引擎仓库运行 `scripts/build-movewise.ps1`，然后准备资源。编译器版本、构建时间或选项可能影响 EXE 校验值；新构建须经验证后同步更新 `engine.json` 和 `SOURCE.md`，脚本不会自动接受不匹配的二进制文件。
 
@@ -58,7 +58,7 @@ pnpm engine:prepare -EngineRepository "D:\src\Pikafish"
 
 ## 发布产物存放
 
-长期建议使用版本化的 GitHub Releases（或其他制品存储），保存 EXE、完整对应源码 ZIP 和校验值。准备脚本届时可以增加按固定版本下载并校验的方式。当前尚未上传产物或配置下载地址。
+当前产物位于 [pikafish-rules-v1](https://github.com/yin-hai-bo/move-wise/releases/tag/pikafish-rules-v1)。准备脚本使用 `engine.json` 中固定的 Release 下载地址和两个 SHA-256，不跟随 latest。详细的首次运行、离线使用、版本升级和故障排查见根目录 [README.md](../../README.md)。
 
 升级引擎时更新源码基线、补丁及校验记录。安装包仍从本地资源目录取文件，无需改动运行时代码。
 
