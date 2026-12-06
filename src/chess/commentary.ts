@@ -1,8 +1,12 @@
 import { piecesFromFen } from "./board.ts";
 import { chineseMove } from "./notation.ts";
-import type { AnalysisStep, GameSnapshot, PositionAnalysis } from "../types/game";
+import type { AnalysisStep, EngineScore, GameSnapshot, PositionAnalysis } from "../types/game";
 
 const names: Record<string, string> = { 俥: "车", 車: "车", 傌: "马", 馬: "马", 砲: "炮", 將: "将", 帥: "帅" };
+
+export function scoreText(score: EngineScore) {
+  return score.kind === "mate" ? `${score.value < 0 ? '−' : ''}M${Math.abs(score.value)}` : `${score.value > 0 ? '+' : ''}${(score.value / 100).toFixed(2)}`;
+}
 
 export function describeMove(before: string, movement: string, after: Pick<AnalysisStep, "in_check" | "result">) {
   const pieces = piecesFromFen(before);
@@ -45,9 +49,9 @@ export function scoreView(analysis: PositionAnalysis | undefined) {
   }
   const score = analysis.score;
   if (!score) return { text: "—", label: "暂无评分", percent: 50 };
-  if (score.kind === "mate") return { text: `${score.value < 0 ? '−' : ''}M${Math.abs(score.value)}`, label: score.value > 0 ? "你方有杀棋" : "对手有杀棋", percent: score.value > 0 ? 95 : 5 };
+  if (score.kind === "mate") return { text: scoreText(score), label: score.value > 0 ? "你方有杀棋" : "对手有杀棋", percent: score.value > 0 ? 95 : 5 };
   return {
-    text: `${score.value > 0 ? '+' : ''}${(score.value / 100).toFixed(2)}`,
+    text: scoreText(score),
     label: score.value > 150 ? "你方明显占优" : score.value > 40 ? "你方稍优" : score.value < -150 ? "对手明显占优" : score.value < -40 ? "对手稍优" : "局势接近均衡",
     percent: 50 + 45 * Math.tanh(score.value / 400),
   };
@@ -61,7 +65,7 @@ export function scoreChange(before: PositionAnalysis | undefined, after: Positio
 }
 
 export function responseGuidance(analysis: PositionAnalysis | undefined) {
-  if (!analysis?.line.length) return { hint: "", recommendation: "", forecast: "" };
+  if (!analysis?.line.length) return { hint: "", forecast: "" };
   const first = analysis.line[0];
   const label = chineseMove(analysis.fen, first.movement);
   const fact = describeMove(analysis.fen, first.movement, first);
@@ -69,7 +73,6 @@ export function responseGuidance(analysis: PositionAnalysis | undefined) {
   const actor = analysis.turn === analysis.player_side ? "你" : "对手";
   return {
     hint: analysis.in_check ? "当前处于被将军状态，必须先应将。可先尝试寻找合法的解将方式。" : first.in_check ? "局面中有可考虑的将军手段，先核对对方会如何解将。" : fact.tag === "吃子" ? "局面中有可考虑的吃子机会，先核对吃子后对方的反击。" : fact.tag === "出动子力" ? "可以优先考虑出动底线子力，增加参与战斗的棋子。" : fact.tag === "兵卒过河" ? "可以考虑推进兵卒过河，扩大其活动范围。" : "留意局部子力的位置与活动线路，结合对方的应手思考下一步。",
-    recommendation: fact.text,
     forecast: second ? `在参考变化中，${actor}走${label}后，${actor === '你' ? '对手' : '你'}可能以${chineseMove(first.fen, second.movement)}应对。` : "当前参考变化较短，没有更多可靠的后续着法。",
   };
 }

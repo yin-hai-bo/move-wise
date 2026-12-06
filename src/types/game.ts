@@ -22,6 +22,18 @@ export interface GameSnapshot {
 
 export type EngineScore = { kind: "cp" | "mate"; value: number };
 
+export interface ReplyCandidate extends AnalysisStep {
+  score: EngineScore;
+  depth: number;
+  nodes: number;
+}
+
+export interface EngineReplies {
+  game_id: number;
+  revision: number;
+  choices: ReplyCandidate[];
+}
+
 export interface AnalysisStep {
   movement: string;
   fen: string;

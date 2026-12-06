@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { displayPoint, moveAtPoint, piecesFromFen, squareAtPoint } from "../chess/board";
 import type { Side } from "../types/game";
 
-const props = defineProps<{ side: Side; fen: string; selected: string | null; legalMoves: string[]; interactive: boolean; lastMove?: string; annotationMove?: string; markedSquares?: string[] }>();
+const props = defineProps<{ side: Side; moveSide?: Side; fen: string; selected: string | null; legalMoves: string[]; interactive: boolean; lastMove?: string; annotationMove?: string; markedSquares?: string[] }>();
 const emit = defineEmits<{ squareClick: [square: string]; pieceDrop: [movement: string | null] }>();
 const board = ref<SVGSVGElement>();
 const drag = ref<{ pointerId: number; square: string; startX: number; startY: number; offsetX: number; offsetY: number; x: number; y: number; moving: boolean } | null>(null);
@@ -29,11 +29,11 @@ const annotation = computed(() => {
   if (!distance) return null;
   const dx = (to.x - from.x) / distance;
   const dy = (to.y - from.y) / distance;
-  return { x1: from.x + dx * 24, y1: from.y + dy * 24, x2: to.x - dx * 29, y2: to.y - dy * 29 };
+  return { x1: from.x + dx * 24, y1: from.y + dy * 24, x2: to.x, y2: to.y };
 });
 
 function canFocus(square: string) {
-  return props.interactive && (targets.value.includes(square) || pieces.value.some(piece => piece.square === square && piece.side === props.side));
+  return props.interactive && (targets.value.includes(square) || pieces.value.some(piece => piece.square === square && piece.side === (props.moveSide ?? props.side)));
 }
 
 function squareLabel(square: string) {
@@ -62,7 +62,7 @@ function pointerDown(event: PointerEvent) {
   const point = boardPoint(event);
   if (!point) return;
   const square = squareAtPoint(point.x, point.y, props.side);
-  if (!square || !pieces.value.some(piece => piece.square === square && piece.side === props.side)) return;
+  if (!square || !pieces.value.some(piece => piece.square === square && piece.side === (props.moveSide ?? props.side))) return;
   if (!props.legalMoves.some(move => move.startsWith(square))) {
     suppressClick = true;
     emit("squareClick", square);
@@ -113,7 +113,7 @@ function pieceTransform(piece: { square: string; x: number; y: number }) {
   return `translate(${point.x}, ${point.y})`;
 }
 
-watch(() => [props.fen, props.side, props.interactive], cancelDrag);
+watch(() => [props.fen, props.side, props.moveSide, props.interactive], cancelDrag);
 onBeforeUnmount(clearDrag);
 const redFiles = ["九", "八", "七", "六", "五", "四", "三", "二", "一"];
 const blackFiles = ["１", "２", "３", "４", "５", "６", "７", "８", "９"];
@@ -126,7 +126,7 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
     <defs>
       <linearGradient id="board-wood" x2="1" y2="1"><stop stop-color="#e9d4a8" /><stop offset="1" stop-color="#c8ab78" /></linearGradient>
       <radialGradient id="game-piece"><stop stop-color="#fff1d4" /><stop offset="1" stop-color="#dcc297" /></radialGradient>
-      <marker id="coach-arrow-head" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#467b76" /></marker>
+      <marker id="coach-arrow-head" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#467b76" /></marker>
     </defs>
     <rect x="2" y="2" width="536" height="596" rx="12" fill="#5f5139" />
     <rect x="8" y="8" width="524" height="584" rx="8" fill="url(#board-wood)" />
@@ -181,7 +181,7 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
 .legal-target.capture { fill: none; stroke: #a43e2e; stroke-width: 3; }
 .drop-target { fill: #506b4644; stroke: #58734c; stroke-width: 2; pointer-events: none; }
 .coach-mark { fill: #467b7644; stroke: #467b76bb; stroke-width: 2; pointer-events: none; }
-.coach-arrow { stroke: #467b76; stroke-width: 5; stroke-linecap: round; pointer-events: none; }
+.coach-arrow { stroke: #467b76; stroke-width: 5; stroke-linecap: butt; pointer-events: none; }
 .square-hit { fill: transparent; outline: none; }
 .square-hit.actionable { cursor: pointer; }
 .dragging, .dragging .square-hit { cursor: grabbing; }

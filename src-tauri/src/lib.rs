@@ -2,11 +2,44 @@ mod engine;
 mod game;
 
 use engine::Difficulty;
-use game::{GameService, GameSnapshot, PositionAnalysis, Side};
+use game::{EngineReplies, GameService, GameSnapshot, PositionAnalysis, Side};
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 struct GameState(Arc<Mutex<GameService>>);
+
+#[tauri::command]
+async fn game_engine_candidates(state: tauri::State<'_, GameState>, game_id: u64, revision: usize) -> Result<EngineReplies, String> {
+    let service = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let request = service.lock().map_err(|_| "棋局状态不可用。")?.prepare_search(game_id, revision)?;
+        let evaluations = request.candidates();
+        service
+            .lock()
+            .map_err(|_| "棋局状态不可用。")?
+            .finish_candidates(request, evaluations)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn game_choose_engine_move(
+    state: tauri::State<'_, GameState>,
+    game_id: u64,
+    revision: usize,
+    movement: String,
+) -> Result<GameSnapshot, String> {
+    let service = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        service
+            .lock()
+            .map_err(|_| "棋局状态不可用。")?
+            .choose_reply(game_id, revision, movement)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
 
 #[tauri::command]
 async fn game_analyze(state: tauri::State<'_, GameState>, game_id: u64, revision: usize) -> Result<Vec<PositionAnalysis>, String> {
@@ -59,6 +92,14 @@ async fn game_end(state: tauri::State<'_, GameState>, game_id: u64) -> Result<()
 }
 
 #[tauri::command]
+async fn game_undo_move(state: tauri::State<'_, GameState>, game_id: u64, revision: usize) -> Result<GameSnapshot, String> {
+    let service = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || service.lock().map_err(|_| "棋局状态不可用。")?.undo_move(game_id, revision))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn game_make_move(state: tauri::State<'_, GameState>, game_id: u64, revision: usize, movement: String) -> Result<GameSnapshot, String> {
     let service = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
@@ -97,7 +138,10 @@ pub fn run() {
             is_debug_build,
             game_new,
             game_make_move,
+            game_undo_move,
             game_engine_move,
+            game_engine_candidates,
+            game_choose_engine_move,
             game_analyze,
             game_end
         ])

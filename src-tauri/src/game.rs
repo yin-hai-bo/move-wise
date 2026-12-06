@@ -60,6 +60,34 @@ impl SearchRequest {
     pub fn run(&self) -> Result<String, String> {
         engine::search(&self.engine_path, &self.game.moves, self.difficulty, &self.cancelled)
     }
+
+    pub fn candidates(&self) -> Result<Vec<Evaluation>, String> {
+        engine::reply_candidates(
+            &self.engine_path,
+            &self.game.moves,
+            self.difficulty,
+            self.game.position.legal_moves.len(),
+            &self.cancelled,
+        )
+    }
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ReplyCandidate {
+    movement: String,
+    score: Score,
+    depth: u32,
+    nodes: u64,
+    fen: String,
+    in_check: bool,
+    result: GameResult,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct EngineReplies {
+    game_id: u64,
+    revision: usize,
+    choices: Vec<ReplyCandidate>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -189,6 +217,7 @@ pub struct GameService {
     thinking: bool,
     analysis_control: Arc<SearchControl>,
     analyses: BTreeMap<usize, PositionAnalysis>,
+    replies: Option<EngineReplies>,
 }
 
 impl GameService {
@@ -203,6 +232,7 @@ impl GameService {
             thinking: false,
             analysis_control: Arc::new(SearchControl::default()),
             analyses: BTreeMap::new(),
+            replies: None,
         }
     }
 
@@ -243,13 +273,47 @@ impl GameService {
         if current.position.result != GameResult::Ongoing {
             return Err("本局已经结束。".to_owned());
         }
-        if current.player_side != current.position.turn {
-            return Err("尚未轮到你走棋。".to_owned());
+        if self.thinking {
+            return Err("引擎正在思考，请稍候。".into());
         }
         if !current.position.legal_moves.contains(&movement) {
             return Err("这一步不合法，请选择高亮的落点。".to_owned());
         }
         self.apply_move(movement)
+    }
+
+    pub fn undo_move(&mut self, game_id: u64, revision: usize) -> Result<GameSnapshot, String> {
+        let current = self.current.as_ref().ok_or("请先开始新局。")?;
+        if current.game_id != game_id || current.revision != revision {
+            return Err("棋局已变化，请使用当前局面重试。".into());
+        }
+        if current.moves.is_empty() {
+            return Err("已经回到开局，无法继续悔棋。".into());
+        }
+        let moves = current.moves[..current.moves.len() - 1].to_vec();
+        let player_side = current.player_side;
+        let position = self.query(&moves)?;
+        self.cancelled.cancel();
+        self.cancelled = Arc::new(SearchControl::default());
+        self.analysis_control.cancel();
+        self.analysis_control = Arc::new(SearchControl::default());
+        self.thinking = false;
+        self.replies = None;
+        // A new identity rejects delayed commands even after the same ply is reached again.
+        self.next_id += 1;
+        let snapshot = GameSnapshot {
+            game_id: self.next_id,
+            revision: moves.len(),
+            player_side,
+            moves,
+            position,
+        };
+        self.analyses.retain(|ply, analysis| {
+            analysis.snapshot.game_id = snapshot.game_id;
+            *ply <= snapshot.revision
+        });
+        self.current = Some(snapshot.clone());
+        Ok(snapshot)
     }
 
     fn apply_move(&mut self, movement: String) -> Result<GameSnapshot, String> {
@@ -260,6 +324,7 @@ impl GameService {
         moves.push(movement);
         let position = self.query(&moves)?;
         self.analysis_control.cancel();
+        self.replies = None;
         let snapshot = GameSnapshot {
             game_id,
             revision: moves.len(),
@@ -283,6 +348,7 @@ impl GameService {
             return Err("引擎正在思考，请稍候。".into());
         }
         self.thinking = true;
+        self.replies = None;
         Ok(SearchRequest {
             engine_path: self.engine_path.clone(),
             game: current.clone(),
@@ -308,6 +374,62 @@ impl GameService {
         if self.current.as_ref().is_some_and(|game| game.game_id == game_id) {
             self.shutdown();
         }
+    }
+
+    pub fn finish_candidates(&mut self, request: SearchRequest, evaluations: Result<Vec<Evaluation>, String>) -> Result<EngineReplies, String> {
+        let current = self.current.as_ref().ok_or("棋局已结束。")?.clone();
+        if request.cancelled.is_cancelled() || current.game_id != request.game.game_id || current.revision != request.game.revision {
+            return Err("棋局已变化，应手候选已丢弃。".into());
+        }
+        self.thinking = false;
+        let mut choices = Vec::new();
+        for evaluation in evaluations?.into_iter().take(3) {
+            let movement = evaluation.pv.first().ok_or("引擎未返回有效应手。")?.clone();
+            if !current.position.legal_moves.contains(&movement) || choices.iter().any(|choice: &ReplyCandidate| choice.movement == movement) {
+                return Err("引擎候选不合法或重复，请重试。".into());
+            }
+            let mut moves = current.moves.clone();
+            moves.push(movement.clone());
+            let after = self.query(&moves)?;
+            choices.push(ReplyCandidate {
+                movement,
+                score: evaluation.score,
+                depth: evaluation.depth,
+                nodes: evaluation.nodes,
+                fen: after.fen,
+                in_check: after.in_check,
+                result: after.result,
+            });
+        }
+        if choices.is_empty() {
+            return Err("引擎没有返回可选择的应手，请重试。".into());
+        }
+        let replies = EngineReplies {
+            game_id: current.game_id,
+            revision: current.revision,
+            choices,
+        };
+        self.replies = Some(replies.clone());
+        Ok(replies)
+    }
+
+    pub fn choose_reply(&mut self, game_id: u64, revision: usize, movement: String) -> Result<GameSnapshot, String> {
+        let current = self.current.as_ref().ok_or("请先开始新局。")?;
+        if current.game_id != game_id || current.revision != revision {
+            return Err("棋局已变化，请重新获取应手。".into());
+        }
+        if self.thinking || current.position.result != GameResult::Ongoing || current.position.turn == current.player_side {
+            return Err("当前不能选择电脑应手。".into());
+        }
+        let replies = self.replies.as_ref().ok_or("请先获取电脑的候选应手。")?;
+        if replies.game_id != game_id
+            || replies.revision != revision
+            || !replies.choices.iter().any(|choice| choice.movement == movement)
+            || !current.position.legal_moves.contains(&movement)
+        {
+            return Err("请选择当前列表中的合法应手。".into());
+        }
+        self.apply_move(movement)
     }
 
     pub fn prepare_analysis(&mut self, game_id: u64, revision: usize) -> Result<AnalysisRequest, String> {
@@ -418,6 +540,7 @@ impl GameService {
         self.cancelled.cancel();
         self.analysis_control.cancel();
         self.analyses.clear();
+        self.replies = None;
         self.current = None;
         self.thinking = false;
         self.engine = None;
@@ -461,17 +584,18 @@ mod tests {
         assert_eq!(next.position.turn, Side::Black);
         assert_eq!(next.moves, ["b0a2"]);
         assert_eq!(next.revision, 1);
-        assert!(service.make_move(next.game_id, 1, "b9a7".into()).is_err());
+        assert!(service.make_move(next.game_id, 1, "b0a2".into()).is_err());
+        assert_eq!(service.make_move(next.game_id, 1, "b9a7".into()).unwrap().revision, 2);
     }
 
     #[cfg(windows)]
     #[test]
-    fn stale_games_and_wrong_turns_are_rejected() {
+    fn stale_games_and_non_moving_sides_are_rejected() {
         let mut service = service();
         let old = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
         let black = service.new_game(Side::Black, Difficulty::Beginner).unwrap();
         assert!(service.make_move(old.game_id, 0, "b0a2".into()).is_err());
-        assert!(service.make_move(black.game_id, 0, "b0a2".into()).is_err());
+        assert!(service.make_move(black.game_id, 0, "b9a7".into()).is_err());
         let red = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
         assert!(service.make_move(red.game_id, 1, "b0a2".into()).is_err());
     }
@@ -534,6 +658,7 @@ mod tests {
         let start = service.new_game(Side::Black, Difficulty::Beginner).unwrap();
         let request = service.prepare_search(start.game_id, 0).unwrap();
         assert!(service.prepare_search(start.game_id, 0).is_err());
+        assert!(service.make_move(start.game_id, 0, "b0a2".into()).is_err());
         assert!(service.finish_search(request, Err("search failed".into())).is_err());
         assert_eq!(service.current.as_ref().unwrap().revision, 0);
         let request = service.prepare_search(start.game_id, 0).unwrap();
@@ -727,5 +852,282 @@ mod tests {
         assert_eq!(result[0].snapshot.position.result, GameResult::Draw);
         assert_eq!(result[0].score, Some(Score::Cp(0)));
         assert!(result[0].line.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn real_engine_varies_its_response_to_central_cannon_at_all_difficulties() {
+        let mut service = service();
+        let start = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
+        let position = service.make_move(start.game_id, 0, "h2e2".into()).unwrap();
+        let mut last_move = String::new();
+        for difficulty in [Difficulty::Beginner, Difficulty::Intermediate, Difficulty::Challenge] {
+            fastrand::seed(20261206);
+            let mut choices = std::collections::BTreeSet::new();
+            for _ in 0..8 {
+                let movement = engine::search(
+                    &service.engine_path,
+                    &position.moves,
+                    difficulty,
+                    &Arc::new(SearchControl::default()),
+                )
+                .unwrap();
+                assert!(position.position.legal_moves.contains(&movement));
+                choices.insert(movement.clone());
+                last_move = movement;
+            }
+            assert!(choices.len() >= 2, "no opening variety at {difficulty:?}: {choices:?}");
+            println!("{difficulty:?}: {choices:?}");
+        }
+        let request = service.prepare_search(position.game_id, 1).unwrap();
+        assert_eq!(service.finish_search(request, Ok(last_move)).unwrap().revision, 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn candidate_scores_keep_the_computer_perspective_for_both_sides() {
+        let mut service = service();
+        for player_side in [Side::Red, Side::Black] {
+            let start = service.new_game(player_side, Difficulty::Beginner).unwrap();
+            let (state, movement) = if player_side == Side::Red {
+                (service.make_move(start.game_id, 0, "h2e2".into()).unwrap(), "b9a7")
+            } else {
+                (start, "b0a2")
+            };
+            for score in [Score::Cp(120), Score::Cp(-120), Score::Cp(0), Score::Mate(3), Score::Mate(-3)] {
+                let request = service.prepare_search(state.game_id, state.revision).unwrap();
+                let evaluation = Evaluation {
+                    depth: 1,
+                    nodes: 1,
+                    score: score.clone(),
+                    pv: vec![movement.into()],
+                };
+                let replies = service.finish_candidates(request, Ok(vec![evaluation])).unwrap();
+                assert_eq!(replies.choices[0].score, score, "player side: {player_side:?}");
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn manual_computer_moves_can_use_legal_moves_outside_the_candidates() {
+        let mut service = service();
+        for side in [Side::Red, Side::Black] {
+            let mut state = service.new_game(side, Difficulty::Beginner).unwrap();
+            if state.position.turn == side {
+                state = service.make_move(state.game_id, 0, "h2e2".into()).unwrap();
+            }
+            let offered = state.position.legal_moves[0].clone();
+            let manual = state.position.legal_moves[1].clone();
+            let request = service.prepare_search(state.game_id, state.revision).unwrap();
+            service
+                .finish_candidates(
+                    request,
+                    Ok(vec![Evaluation {
+                        score: Score::Cp(12),
+                        depth: 1,
+                        nodes: 1,
+                        pv: vec![offered],
+                    }]),
+                )
+                .unwrap();
+            assert!(service.make_move(state.game_id, state.revision, "a0a9".into()).is_err());
+            let next = service.make_move(state.game_id, state.revision, manual.clone()).unwrap();
+            assert_eq!(next.revision, state.revision + 1);
+            assert_eq!(next.moves.last(), Some(&manual));
+            assert_eq!(next.position.turn, side);
+            assert_eq!(next.player_side, side);
+            assert!(service.replies.is_none());
+            assert!(service.choose_reply(state.game_id, state.revision, manual).is_err());
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn undo_rewinds_each_ply_without_a_limit_and_reopens_terminal_games() {
+        let mut service = service();
+        assert!(service.undo_move(1, 0).is_err());
+        for side in [Side::Red, Side::Black] {
+            let mut history = vec![service.new_game(side, Difficulty::Beginner).unwrap()];
+            for movement in "b0a2 b9a7 a2b0 a7b9 b0a2 b9a7 a2b0 a7b9".split_whitespace() {
+                history.push(service.apply_move(movement.into()).unwrap());
+            }
+            let mut state = history.pop().unwrap();
+            assert_eq!(state.position.result, GameResult::Draw);
+            for expected in history.into_iter().rev() {
+                let previous_id = state.game_id;
+                state = service.undo_move(state.game_id, state.revision).unwrap();
+                assert_ne!(state.game_id, previous_id);
+                assert_eq!(state.revision, expected.revision);
+                assert_eq!(state.moves, expected.moves);
+                assert_eq!(state.position.fen, expected.position.fen);
+                assert_eq!(state.position.legal_moves, expected.position.legal_moves);
+                assert_eq!(state.position.turn, expected.position.turn);
+                assert_eq!(state.position.result, GameResult::Ongoing);
+                assert_eq!(state.player_side, side);
+            }
+            assert_eq!(state.revision, 0);
+            assert!(service.undo_move(state.game_id, 0).is_err());
+            // Continuing play does not consume a quota of future takebacks.
+            let next = service.apply_move("h2e2".into()).unwrap();
+            assert_eq!(service.undo_move(next.game_id, 1).unwrap().revision, 0);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn undo_discards_old_work_even_after_the_same_ply_is_reached_again() {
+        let mut service = service();
+        let start = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
+        let old = service.make_move(start.game_id, 0, "b0a2".into()).unwrap();
+        let analysis = service.prepare_analysis(old.game_id, 1).unwrap();
+        let search = service.prepare_search(old.game_id, 1).unwrap();
+        let restored = service.undo_move(old.game_id, 1).unwrap();
+        assert!(analysis.control.is_cancelled());
+        assert!(search.cancelled.is_cancelled());
+        let branch = service.make_move(restored.game_id, 0, "h2e2".into()).unwrap();
+        let fresh = service.prepare_search(branch.game_id, 1).unwrap();
+        assert!(service.finish_search(search, Ok("h9g7".into())).is_err());
+        assert!(service.finish_analysis(analysis, Ok(vec![])).is_err());
+        assert!(service.undo_move(old.game_id, 1).is_err());
+        assert!(service.choose_reply(old.game_id, 1, "h9g7".into()).is_err());
+        assert!(service.thinking, "old work must not clear the new search");
+        let next = service.finish_search(fresh, Ok("h9g7".into())).unwrap();
+        assert_eq!(next.moves, ["h2e2", "h9g7"]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn undo_trims_analysis_cache_and_discards_candidate_previews() {
+        let mut service = service();
+        let start = service.new_game(Side::Red, Difficulty::Intermediate).unwrap();
+        let state = service.make_move(start.game_id, 0, "h2e2".into()).unwrap();
+        for snapshot in [start.clone(), state.clone()] {
+            service.analyses.insert(
+                snapshot.revision,
+                PositionAnalysis {
+                    snapshot,
+                    score: Some(Score::Cp(12)),
+                    depth: 1,
+                    nodes: 1,
+                    line: vec![],
+                },
+            );
+        }
+        let request = service.prepare_search(state.game_id, 1).unwrap();
+        service
+            .finish_candidates(
+                request,
+                Ok(vec![Evaluation {
+                    score: Score::Cp(12),
+                    depth: 1,
+                    nodes: 1,
+                    pv: vec!["h9g7".into()],
+                }]),
+            )
+            .unwrap();
+        assert!(service.replies.is_some());
+        let restored = service.undo_move(state.game_id, 1).unwrap();
+        assert!(service.replies.is_none());
+        assert!(!service.thinking);
+        assert_eq!(service.analyses.len(), 1);
+        assert_eq!(service.analyses[&0].snapshot.game_id, restored.game_id);
+        assert_eq!(service.analyses[&0].snapshot.position.fen, start.position.fen);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_undo_preserves_the_current_game_and_can_retry() {
+        let mut service = service();
+        let start = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
+        let state = service.make_move(start.game_id, 0, "b0a2".into()).unwrap();
+        assert!(service.undo_move(state.game_id, 0).is_err());
+        let request = service.prepare_search(state.game_id, 1).unwrap();
+        let engine_path = service.engine_path.clone();
+        service.engine = None;
+        service.engine_path = PathBuf::from("missing-undo-engine.exe");
+        assert!(service.undo_move(state.game_id, 1).is_err());
+        let current = service.current.as_ref().unwrap();
+        assert_eq!(current.game_id, state.game_id);
+        assert_eq!(current.position.fen, state.position.fen);
+        assert!(service.thinking);
+        assert!(!request.cancelled.is_cancelled());
+        service.engine_path = engine_path;
+        assert_eq!(service.undo_move(state.game_id, 1).unwrap().revision, 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn scored_candidates_do_not_move_until_the_user_confirms() {
+        let mut service = service();
+        let start = service.new_game(Side::Red, Difficulty::Intermediate).unwrap();
+        let state = service.make_move(start.game_id, 0, "h2e2".into()).unwrap();
+        let request = service.prepare_search(state.game_id, state.revision).unwrap();
+        let evaluations = request.candidates().unwrap();
+        let scores: Vec<_> = evaluations.iter().map(|evaluation| evaluation.score.clone()).collect();
+        let replies = service.finish_candidates(request, Ok(evaluations)).unwrap();
+        assert_eq!(replies.choices.len(), 3);
+        assert_eq!(service.current.as_ref().unwrap().revision, 1);
+        assert_eq!(service.current.as_ref().unwrap().position.fen, state.position.fen);
+        for (candidate, score) in replies.choices.iter().zip(scores) {
+            assert_eq!(candidate.score, score);
+            assert!(state.position.legal_moves.contains(&candidate.movement));
+        }
+        let unoffered = state
+            .position
+            .legal_moves
+            .iter()
+            .find(|movement| !replies.choices.iter().any(|choice| &choice.movement == *movement))
+            .unwrap()
+            .clone();
+        assert!(service.choose_reply(state.game_id, 1, unoffered).is_err());
+        assert!(
+            service
+                .choose_reply(state.game_id + 1, 1, replies.choices[1].movement.clone())
+                .is_err()
+        );
+        let chosen = &replies.choices[1];
+        let next = service.choose_reply(state.game_id, 1, chosen.movement.clone()).unwrap();
+        assert_eq!(next.revision, 2);
+        assert_eq!(next.position.turn, Side::Red);
+        assert_eq!(next.position.fen, chosen.fen);
+        assert!(service.replies.is_none());
+        assert!(service.choose_reply(state.game_id, 1, chosen.movement.clone()).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn candidate_failures_retry_and_old_results_cannot_affect_new_games() {
+        let mut service = service();
+        let start = service.new_game(Side::Black, Difficulty::Beginner).unwrap();
+        let failed = service.prepare_search(start.game_id, 0).unwrap();
+        assert!(service.finish_candidates(failed, Err("search failed".into())).is_err());
+        assert!(!service.thinking);
+        assert_eq!(service.current.as_ref().unwrap().revision, 0);
+        let request = service.prepare_search(start.game_id, 0).unwrap();
+        let evaluation = Evaluation {
+            depth: 1,
+            nodes: 1,
+            score: Score::Cp(12),
+            pv: vec!["b0a2".into()],
+        };
+        assert!(
+            service
+                .finish_candidates(request, Ok(vec![evaluation.clone(), evaluation.clone()]))
+                .is_err()
+        );
+        assert!(service.replies.is_none());
+        let request = service.prepare_search(start.game_id, 0).unwrap();
+        let replies = service.finish_candidates(request, Ok(vec![evaluation.clone()])).unwrap();
+        assert_eq!(replies.choices.len(), 1);
+        assert_eq!(replies.choices[0].score, Score::Cp(12));
+        let old = service.prepare_search(start.game_id, 0).unwrap();
+        let new = service.new_game(Side::Black, Difficulty::Challenge).unwrap();
+        let fresh = service.prepare_search(new.game_id, 0).unwrap();
+        assert!(service.finish_candidates(old, Ok(vec![evaluation])).is_err());
+        assert!(service.thinking);
+        assert!(service.choose_reply(start.game_id, 0, "b0a2".into()).is_err());
+        service.end_game(new.game_id);
+        assert!(service.finish_candidates(fresh, Err("cancelled".into())).is_err());
     }
 }

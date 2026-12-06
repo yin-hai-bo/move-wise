@@ -5,13 +5,14 @@ import ChessBoard from "../components/ChessBoard.vue";
 import StudyPanel from "../components/StudyPanel.vue";
 import { piecesFromFen, selectPiece, START_FEN } from "../chess/board";
 import { playDeniedSound } from "../audio/feedback";
-import type { BoardPreview, GameOptions, GameSnapshot, PositionAnalysis } from "../types/game";
+import type { BoardPreview, EngineReplies, GameOptions, GameSnapshot, PositionAnalysis } from "../types/game";
 
 const props = defineProps<{ options: GameOptions }>();
 defineEmits<{ back: [] }>();
 const snapshot = ref<GameSnapshot | null>(null);
 const positions = ref<GameSnapshot[]>([]);
 const analyses = ref<PositionAnalysis[]>([]);
+const candidates = ref<EngineReplies | null>(null);
 const analysisBusy = ref(false);
 const analysisError = ref("");
 let analysisRequest = 0;
@@ -21,7 +22,7 @@ const busy = ref(true);
 const error = ref("");
 let active = true;
 
-const canPlay = computed(() => (!preview.value || preview.value.readOnly === false) && !busy.value && snapshot.value?.result === "ongoing" && snapshot.value.turn === props.options.side);
+const canPlay = computed(() => (!preview.value || preview.value.readOnly === false) && !busy.value && snapshot.value?.result === "ongoing");
 const lastMove = computed(() => snapshot.value?.moves[snapshot.value.moves.length - 1]);
 const turnText = computed(() => {
   if (!snapshot.value) return busy.value ? "正在准备棋局…" : "棋局未连接";
@@ -32,10 +33,12 @@ const turnText = computed(() => {
 });
 
 function acceptSnapshot(state: GameSnapshot) {
+  candidates.value = null;
   analysisRequest++;
   analysisBusy.value = false;
   analysisError.value = "";
   snapshot.value = state;
+  selected.value = null;
   positions.value.push(state);
 }
 
@@ -78,6 +81,69 @@ async function engineTurn() {
   }
 }
 
+async function fetchReplies() {
+  const state = snapshot.value;
+  if (!active || !state || state.result !== "ongoing" || state.turn === props.options.side) return;
+  busy.value = true;
+  error.value = "";
+  candidates.value = null;
+  try {
+    const result = await invoke<EngineReplies>("game_engine_candidates", { gameId: state.game_id, revision: state.revision });
+    if (active && snapshot.value?.game_id === result.game_id && snapshot.value.revision === result.revision) candidates.value = result;
+  } catch (cause) {
+    if (active) error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    if (active) busy.value = false;
+  }
+}
+
+async function chooseReply(movement: string) {
+  const state = snapshot.value;
+  if (busy.value || !state || !candidates.value?.choices.some(choice => choice.movement === movement)) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    const next = await invoke<GameSnapshot>("game_choose_engine_move", { gameId: state.game_id, revision: state.revision, movement });
+    if (active) acceptSnapshot(next);
+  } catch (cause) {
+    if (active) error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    if (active) busy.value = false;
+  }
+}
+
+async function undoMove() {
+  const state = snapshot.value;
+  if (busy.value || !state || state.revision === 0) return;
+  busy.value = true;
+  analysisRequest++;
+  analysisBusy.value = false;
+  analysisError.value = "";
+  error.value = "";
+  try {
+    const next = await invoke<GameSnapshot>("game_undo_move", { gameId: state.game_id, revision: state.revision });
+    if (!active) {
+      void invoke("game_end", { gameId: next.game_id }).catch(() => {});
+      return;
+    }
+    positions.value = positions.value.filter(position => position.revision < next.revision).map(position => ({ ...position, game_id: next.game_id }));
+    analyses.value = analyses.value.filter(analysis => analysis.revision <= next.revision).map(analysis => ({ ...analysis, game_id: next.game_id }));
+    preview.value = null;
+    selected.value = null;
+    acceptSnapshot(next);
+    await fetchReplies();
+  } catch (cause) {
+    if (active) error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    if (active) busy.value = false;
+  }
+}
+
+function retryGame() {
+  if (!snapshot.value) return startGame();
+  return fetchReplies();
+}
+
 async function startGame() {
   busy.value = true;
   error.value = "";
@@ -108,7 +174,7 @@ async function selectSquare(square: string) {
   const state = snapshot.value;
   if (!canPlay.value || !state) return;
   const piece = piecesFromFen(state.fen).find(piece => piece.square === square);
-  if (piece?.side === props.options.side) {
+  if (piece?.side === state.turn) {
     const selection = selectPiece(square, selected.value, state.legal_moves);
     if (selection.denied) {
       void playDeniedSound();
@@ -150,7 +216,7 @@ async function makeMove(movement: string) {
     if (active) {
       acceptSnapshot(next);
       selected.value = null;
-      await engineTurn();
+      await fetchReplies();
     }
   } catch (cause) {
     if (active) error.value = cause instanceof Error ? cause.message : String(cause);
@@ -164,30 +230,28 @@ async function makeMove(movement: string) {
   <main class="game-view">
     <div class="game-layout">
       <section class="board-area" aria-label="对弈棋盘">
-        <div class="board-column">
-          <div v-if="preview?.label" class="board-preview-label" aria-live="polite">{{ preview.label }}<span>{{ preview.readOnly === false ? '可继续行棋' : '仅供查看' }}</span></div>
-          <ChessBoard :side="preview?.side ?? options.side" :fen="preview?.fen ?? snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="canPlay ? snapshot?.legal_moves ?? [] : []" :interactive="canPlay" :last-move="preview ? preview.lastMove : lastMove" :annotation-move="preview?.arrow" :marked-squares="preview?.marks" @square-click="selectSquare" @piece-drop="dropPiece" />
-        </div>
+        <div v-if="preview?.label" class="board-preview-label" aria-live="polite">{{ preview.label }}<span>{{ preview.readOnly === false ? '可继续行棋' : '仅供查看' }}</span></div>
+        <ChessBoard :side="preview?.side ?? options.side" :move-side="snapshot?.turn ?? options.side" :fen="preview?.fen ?? snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="canPlay ? snapshot?.legal_moves ?? [] : []" :interactive="canPlay" :last-move="preview ? preview.lastMove : lastMove" :annotation-move="preview?.arrow" :marked-squares="preview?.marks" @square-click="selectSquare" @piece-drop="dropPiece" />
+        <div id="board-evaluation" />
       </section>
 
       <aside class="study-panel" aria-label="棋局与学习信息">
-        <StudyPanel :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @retry="snapshot ? engineTurn() : startGame()" />
-        <button class="back-home" @click="$emit('back')">← 返回首页</button>
+        <StudyPanel :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame" />
       </aside>
     </div>
   </main>
+  <footer class="game-footer"></footer>
 </template>
 
 <style scoped>
-.game-view { min-height: var(--page-height); padding: 22px 36px 16px; }
-.game-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 38px; max-width: 1120px; margin: 20px auto; }
-.board-area { display: flex; align-items: flex-start; justify-content: center; min-width: 0; }
-.board-column { position: relative; width: min(100%, calc((var(--page-height) - 250px) * .9)); max-width: 540px; }
+.game-view { height: calc(var(--page-height) - 24px); padding: 22px 36px 16px; display: flex; }
+.game-footer { height: 24px; }
+.game-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 38px; width: 100%; min-height: 0; max-width: 1120px; margin: 0px; }
+.board-area { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-self: center; width: 100%; max-width: 540px; min-width: 0; min-height: 0; }
+.board-area > .playing-board { height: 100%; min-height: 0; }
 .board-preview-label { position: absolute; left: 0; right: 0; top: -26px; display: flex; justify-content: space-between; font-size: 10px; color: #d5bd92; }
 .board-preview-label span { color: #93a18b; }
-.study-panel { display: flex; flex-direction: column; gap: 16px; height: calc(var(--page-height) - 96px); min-height: 0; }
-.back-home { align-self: flex-end; flex-shrink: 0; margin-top: auto; padding: 10px 14px; color: #bdc7b7; border: 1px solid #41513f; border-radius: 5px; background: #1b2a22; font-size: 12px; }
-.back-home:hover { border-color: #c9ae7c; color: #e0c695; }
+.study-panel { display: flex; flex-direction: column; min-height: 0; }
 @media (max-width: 900px) { .game-view { padding: 20px 24px 16px; } .game-layout { grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; } }
-@media (max-width: 620px) { .game-view { padding: 18px; } .game-layout { grid-template-columns: 1fr; gap: 25px; } .board-column { width: 100%; } .study-panel { height: auto; } }
+@media (max-width: 620px) { .game-view { height: auto; padding: 18px; } .game-layout { grid-template-columns: 1fr; gap: 25px; } .board-area { grid-template-rows: auto auto; } .board-area > .playing-board { height: auto; } }
 </style>
