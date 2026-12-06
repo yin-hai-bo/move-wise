@@ -8,6 +8,11 @@ export interface BoardPiece {
   text: string;
 }
 
+export function selectPiece(square: string, selected: string | null, legalMoves: string[]) {
+  const movable = legalMoves.some(move => move.slice(0, 2) === square);
+  return { selected: movable ? selected === square ? null : square : selected, denied: !movable };
+}
+
 const characters: Record<string, string> = {
   r: "車", n: "馬", b: "象", a: "士", k: "將", c: "砲", p: "卒",
   R: "俥", N: "傌", B: "相", A: "仕", K: "帥", C: "炮", P: "兵",
@@ -45,4 +50,10 @@ export function squareAtPoint(x: number, y: number, side: Side): string | null {
   const file = side === "red" ? column : 8 - column;
   const rank = side === "red" ? 9 - row : row;
   return `${String.fromCharCode(97 + file)}${rank}`;
+}
+
+export function moveAtPoint(from: string, x: number, y: number, side: Side, legalMoves: string[]): string | null {
+  const target = squareAtPoint(x, y, side);
+  const movement = target ? from + target : null;
+  return movement && legalMoves.includes(movement) ? movement : null;
 }

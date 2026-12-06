@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { displayPoint, piecesFromFen, squareAtPoint, START_FEN } from "../src/chess/board.ts";
+import { displayPoint, moveAtPoint, piecesFromFen, selectPiece, squareAtPoint, START_FEN } from "../src/chess/board.ts";
 
 test("standard FEN renders all pieces with the correct sides and squares", () => {
   const pieces = piecesFromFen(START_FEN);
@@ -42,4 +42,36 @@ test("FEN snapshots reflect movement and captured pieces", () => {
   const captured = piecesFromFen(afterCapture);
   assert.equal(captured.filter(piece => piece.square === "b7").length, 1);
   assert.equal(captured.find(piece => piece.square === "b7").side, "red");
+});
+
+test("only pieces with an engine-approved move can be picked up", () => {
+  const legalMoves = ["c2c3", "c2e2", "b0a2", "c2e0"];
+  assert.deepEqual(selectPiece("c2", null, legalMoves), { selected: "c2", denied: false });
+  assert.deepEqual(selectPiece("c2", "c2", legalMoves), { selected: null, denied: false });
+  assert.deepEqual(selectPiece("b0", "c2", legalMoves), { selected: "b0", denied: false });
+  // A square appearing only as a destination does not give its occupant mobility.
+  assert.deepEqual(selectPiece("e0", null, legalMoves), { selected: null, denied: true });
+});
+
+test("an immobile piece leaves the existing selection untouched", () => {
+  assert.deepEqual(selectPiece("e0", "c2", ["c2c3"]), { selected: "c2", denied: true });
+  assert.deepEqual(selectPiece("c2", null, []), { selected: null, denied: true });
+});
+
+test("drag drops use the engine's legal moves in either board orientation", () => {
+  for (const side of ["red", "black"]) {
+    const target = displayPoint("a2", side);
+    assert.equal(moveAtPoint("b0", target.x + 3, target.y - 4, side, ["b0a2"]), "b0a2");
+    assert.equal(moveAtPoint("b0", target.x, target.y, side, []), null);
+    const capture = displayPoint("b9", side);
+    assert.equal(moveAtPoint("b2", capture.x, capture.y, side, ["b2b9"]), "b2b9");
+  }
+});
+
+test("drops outside the board, between intersections, or back on the source do not move", () => {
+  const legalMoves = ["b0a2"];
+  const origin = displayPoint("b0", "red");
+  assert.equal(moveAtPoint("b0", -100, 800, "red", legalMoves), null);
+  assert.equal(moveAtPoint("b0", 74, 58, "red", legalMoves), null);
+  assert.equal(moveAtPoint("b0", origin.x, origin.y, "red", legalMoves), null);
 });

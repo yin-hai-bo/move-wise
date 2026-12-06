@@ -1,13 +1,24 @@
 <script setup lang="ts">
-import { computed } from "vue";
-import { displayPoint, piecesFromFen, squareAtPoint } from "../chess/board";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { displayPoint, moveAtPoint, piecesFromFen, squareAtPoint } from "../chess/board";
 import type { Side } from "../types/game";
 
 const props = defineProps<{ side: Side; fen: string; selected: string | null; legalMoves: string[]; interactive: boolean; lastMove?: string }>();
-const emit = defineEmits<{ squareClick: [square: string] }>();
+const emit = defineEmits<{ squareClick: [square: string]; pieceDrop: [movement: string | null] }>();
+const board = ref<SVGSVGElement>();
+const drag = ref<{ pointerId: number; square: string; startX: number; startY: number; offsetX: number; offsetY: number; x: number; y: number; moving: boolean } | null>(null);
+let suppressClick = false;
+const pickedSquare = computed(() => drag.value?.square ?? props.selected);
 const pieces = computed(() => piecesFromFen(props.fen));
-const displayedPieces = computed(() => pieces.value.map((piece) => ({ ...piece, ...displayPoint(piece.square, props.side) })));
-const targets = computed(() => props.selected ? props.legalMoves.filter(move => move.startsWith(props.selected!)).map(move => move.slice(2)) : []);
+const displayedPieces = computed(() => pieces.value.map((piece) => ({ ...piece, ...displayPoint(piece.square, props.side) }))
+  .sort((a, b) => Number(a.square === pickedSquare.value) - Number(b.square === pickedSquare.value)));
+const targets = computed(() => pickedSquare.value ? props.legalMoves.filter(move => move.startsWith(pickedSquare.value!)).map(move => move.slice(2)) : []);
+const dropTarget = computed(() => {
+  const current = drag.value;
+  if (!current?.moving) return null;
+  const move = moveAtPoint(current.square, current.x, current.y, props.side, props.legalMoves);
+  return move ? displayPoint(move.slice(2), props.side) : null;
+});
 const lastSquares = computed(() => props.lastMove ? [props.lastMove.slice(0, 2), props.lastMove.slice(2)] : []);
 const squares = Array.from({ length: 90 }, (_, index) => `${String.fromCharCode(97 + index % 9)}${Math.floor(index / 9)}`);
 
@@ -20,15 +31,80 @@ function squareLabel(square: string) {
   return piece ? `${piece.side === "red" ? "红" : "黑"}${piece.text} ${square}` : `落点 ${square}`;
 }
 
+function boardPoint(event: MouseEvent) {
+  const transform = board.value?.getScreenCTM();
+  return transform ? new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse()) : null;
+}
+
 function clickBoard(event: MouseEvent) {
+  if (suppressClick) { suppressClick = false; return; }
   if (!props.interactive) return;
-  const svg = event.currentTarget as SVGSVGElement;
-  const transform = svg.getScreenCTM();
-  if (!transform) return;
-  const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse());
+  const point = boardPoint(event);
+  if (!point) return;
   const square = squareAtPoint(point.x, point.y, props.side);
   if (square) emit("squareClick", square);
 }
+
+function pointerDown(event: PointerEvent) {
+  if (event.button !== 0 || !event.isPrimary) return;
+  suppressClick = false;
+  if (!props.interactive) return;
+  const point = boardPoint(event);
+  if (!point) return;
+  const square = squareAtPoint(point.x, point.y, props.side);
+  if (!square || !pieces.value.some(piece => piece.square === square && piece.side === props.side)) return;
+  if (!props.legalMoves.some(move => move.startsWith(square))) {
+    suppressClick = true;
+    emit("squareClick", square);
+    return;
+  }
+  const center = displayPoint(square, props.side);
+  drag.value = { pointerId: event.pointerId, square, startX: event.clientX, startY: event.clientY, offsetX: point.x - center.x, offsetY: point.y - center.y, x: center.x, y: center.y, moving: false };
+  board.value?.setPointerCapture(event.pointerId);
+}
+
+function pointerMove(event: PointerEvent) {
+  const current = drag.value;
+  if (!current || current.pointerId !== event.pointerId) return;
+  if (!current.moving && Math.hypot(event.clientX - current.startX, event.clientY - current.startY) < 6) return;
+  const point = boardPoint(event);
+  if (!point) return;
+  current.moving = true;
+  current.x = point.x - current.offsetX;
+  current.y = point.y - current.offsetY;
+}
+
+function clearDrag() {
+  const current = drag.value;
+  drag.value = null;
+  if (current && board.value?.hasPointerCapture(current.pointerId)) board.value.releasePointerCapture(current.pointerId);
+}
+
+function pointerUp(event: PointerEvent) {
+  if (drag.value?.pointerId !== event.pointerId) return;
+  pointerMove(event);
+  const current = drag.value!;
+  if (current.moving) {
+    suppressClick = true;
+    const move = props.interactive ? moveAtPoint(current.square, current.x, current.y, props.side, props.legalMoves) : null;
+    clearDrag();
+    if (props.interactive) emit("pieceDrop", move);
+  } else clearDrag();
+}
+
+function cancelDrag() {
+  if (drag.value) suppressClick = true;
+  clearDrag();
+}
+
+function pieceTransform(piece: { square: string; x: number; y: number }) {
+  const current = drag.value;
+  const point = current?.moving && current.square === piece.square ? current : piece;
+  return `translate(${point.x}, ${point.y})`;
+}
+
+watch(() => [props.fen, props.side, props.interactive], cancelDrag);
+onBeforeUnmount(clearDrag);
 const redFiles = ["九", "八", "七", "六", "五", "四", "三", "二", "一"];
 const blackFiles = ["１", "２", "３", "４", "５", "６", "７", "８", "９"];
 const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
@@ -36,11 +112,10 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
 </script>
 
 <template>
-  <svg class="playing-board" :class="{ interactive }" viewBox="0 0 540 600" role="group" :aria-label="`象棋棋盘，${side === 'red' ? '红' : '黑'}方在下`" @click="clickBoard">
+  <svg ref="board" class="playing-board" :class="{ interactive, dragging: drag?.moving }" viewBox="0 0 540 600" role="group" :aria-label="`象棋棋盘，${side === 'red' ? '红' : '黑'}方在下`" @click="clickBoard" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="cancelDrag" @lostpointercapture="cancelDrag">
     <defs>
       <linearGradient id="board-wood" x2="1" y2="1"><stop stop-color="#e9d4a8" /><stop offset="1" stop-color="#c8ab78" /></linearGradient>
       <radialGradient id="game-piece"><stop stop-color="#fff1d4" /><stop offset="1" stop-color="#dcc297" /></radialGradient>
-      <filter id="game-piece-shadow" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="3" stdDeviation="2" flood-color="#382b1b" flood-opacity=".35" /></filter>
     </defs>
     <rect x="2" y="2" width="536" height="596" rx="12" fill="#5f5139" />
     <rect x="8" y="8" width="524" height="584" rx="8" fill="url(#board-wood)" />
@@ -60,19 +135,23 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
       <text v-for="(file, i) in (side === 'red' ? redFiles : blackFiles)" :key="`bottom-${i}`" :x="46 + i * 56" y="583">{{ file }}</text>
     </g>
     <rect v-for="square in lastSquares" :key="`last-${square}`" :x="displayPoint(square, side).x - 26" :y="displayPoint(square, side).y - 26" width="52" height="52" rx="4" class="last-move" />
-    <g v-for="piece in displayedPieces" :key="piece.square" class="chess-piece" :class="piece.side" :data-side="piece.side" :data-row="piece.row" :data-column="piece.column" :transform="`translate(${piece.x}, ${piece.y})`">
-      <circle r="24" fill="url(#game-piece)" filter="url(#game-piece-shadow)" stroke="#a18456" />
-      <circle r="20" class="piece-outline" />
-      <text text-anchor="middle" dominant-baseline="central">{{ piece.text }}</text>
+    <circle v-if="dropTarget" :cx="dropTarget.x" :cy="dropTarget.y" r="26" class="drop-target" />
+    <g v-for="piece in displayedPieces" :key="piece.square" class="chess-piece" :class="[piece.side, { lifted: piece.square === pickedSquare }]" :data-side="piece.side" :data-row="piece.row" :data-column="piece.column" :transform="pieceTransform(piece)">
+      <ellipse v-if="piece.square === pickedSquare" cy="6" rx="22" ry="7" class="lift-shadow" />
+      <g class="piece-body">
+        <circle r="24" fill="url(#game-piece)" stroke="#a18456" />
+        <circle r="20" class="piece-outline" />
+        <text text-anchor="middle" dominant-baseline="central">{{ piece.text }}</text>
+      </g>
     </g>
-    <circle v-if="selected" :cx="displayPoint(selected, side).x" :cy="displayPoint(selected, side).y" r="26" class="selected-piece" />
     <circle v-for="square in targets" :key="`target-${square}`" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" :r="pieces.some(piece => piece.square === square) ? 26 : 6" class="legal-target" :class="{ capture: pieces.some(piece => piece.square === square) }" />
     <circle v-for="square in squares" :key="square" class="square-hit" :class="{ actionable: canFocus(square) }" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" r="26" :data-square="square" :role="canFocus(square) ? 'button' : undefined" :tabindex="canFocus(square) ? 0 : undefined" :aria-label="canFocus(square) ? squareLabel(square) : undefined" @keydown.enter.prevent="canFocus(square) && emit('squareClick', square)" @keydown.space.prevent="canFocus(square) && emit('squareClick', square)" />
   </svg>
 </template>
 
 <style scoped>
-.playing-board { display: block; width: 100%; height: auto; user-select: none; }
+.playing-board { display: block; width: 100%; height: auto; overflow: visible; user-select: none; touch-action: none; }
+.chess-piece { pointer-events: none; }
 .outer-line { fill: none; stroke: #725c3d; stroke-width: 2; }
 .grid-lines { fill: none; stroke: #826b46; stroke-width: 1; }
 .river-text { fill: #78613f; font: 25px "KaiTi", "STKaiti", serif; letter-spacing: 8px; }
@@ -82,10 +161,15 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
 .red { color: #a13c2e; }
 .black { color: #293a32; }
 .last-move { fill: #68835a44; pointer-events: none; }
-.selected-piece { fill: none; stroke: #fff0a6; stroke-width: 3; filter: drop-shadow(0 0 2px #483b21); pointer-events: none; }
+.piece-body { transform: translateY(0) scale(1); filter: drop-shadow(0 3px 2px #382b1b59); transition: transform 150ms ease-out, filter 150ms ease-out; }
+.lifted .piece-body { transform: translateY(-7px) scale(1.07); filter: drop-shadow(0 9px 4px #382b1b66); }
+.lift-shadow { fill: #382b1b40; filter: blur(3px); pointer-events: none; }
 .legal-target { fill: #395e41bb; pointer-events: none; }
 .legal-target.capture { fill: none; stroke: #a43e2e; stroke-width: 3; }
-.square-hit { fill: transparent; }
+.drop-target { fill: #506b4644; stroke: #58734c; stroke-width: 2; pointer-events: none; }
+.square-hit { fill: transparent; outline: none; }
 .square-hit.actionable { cursor: pointer; }
+.dragging, .dragging .square-hit { cursor: grabbing; }
 .square-hit:focus-visible { outline: none; stroke: #fff0a6; stroke-width: 3; }
+@media (prefers-reduced-motion: reduce) { .piece-body { transition: none; } }
 </style>

@@ -2,7 +2,8 @@
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import ChessBoard from "../components/ChessBoard.vue";
-import { piecesFromFen, START_FEN } from "../chess/board";
+import { piecesFromFen, selectPiece, START_FEN } from "../chess/board";
+import { playDeniedSound } from "../audio/feedback";
 import type { GameOptions, GameSnapshot } from "../types/game";
 
 const props = defineProps<{ options: GameOptions }>();
@@ -67,7 +68,12 @@ async function selectSquare(square: string) {
   if (!canPlay.value || !state) return;
   const piece = piecesFromFen(state.fen).find(piece => piece.square === square);
   if (piece?.side === props.options.side) {
-    selected.value = selected.value === square ? null : square;
+    const selection = selectPiece(square, selected.value, state.legal_moves);
+    if (selection.denied) {
+      void playDeniedSound();
+      return;
+    }
+    selected.value = selection.selected;
     error.value = "";
     return;
   }
@@ -77,6 +83,22 @@ async function selectSquare(square: string) {
     error.value = "这一步不合法，请选择高亮的落点。";
     return;
   }
+  await makeMove(movement);
+}
+
+async function dropPiece(movement: string | null) {
+  if (!canPlay.value) return;
+  selected.value = null;
+  if (!movement) {
+    void playDeniedSound();
+    return;
+  }
+  await makeMove(movement);
+}
+
+async function makeMove(movement: string) {
+  const state = snapshot.value;
+  if (!canPlay.value || !state || !state.legal_moves.includes(movement)) return;
   busy.value = true;
   error.value = "";
   try {
@@ -99,7 +121,7 @@ async function selectSquare(square: string) {
     <div class="game-layout">
       <section class="board-area" aria-label="对弈棋盘">
         <div class="board-column">
-          <ChessBoard :side="options.side" :fen="snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="snapshot?.legal_moves ?? []" :interactive="canPlay" :last-move="lastMove" @square-click="selectSquare" />
+          <ChessBoard :side="options.side" :fen="snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="snapshot?.legal_moves ?? []" :interactive="canPlay" :last-move="lastMove" @square-click="selectSquare" @piece-drop="dropPiece" />
         </div>
       </section>
 
