@@ -17,6 +17,9 @@ For local engine development, pass `-EngineRepository <path>` to prepare from a 
 The MoveWise repository also records the change as a Git patch under third_party/pikafish/patches/.
 The --rules entry point returns JSON for legal moves and history-based adjudication.
 No search or rules algorithms have been modified. The normal UCI entry point remains available.
-This integration invokes only --rules and does not bundle an NNUE network.
+This integration invokes --rules for adjudication and the original UCI interface for engine moves.
+The official pikafish.nnue network is bundled for non-commercial development under its separate NNUE-License (see NNUE-LICENSE.md).
+Network source: https://github.com/official-pikafish/Networks/releases/download/master-net/pikafish.nnue
+Network SHA-256: 071aefc0730e124876a97609a4a75624d62fa5d3155858c9646a1a8272e9e458
 Built for Windows x64/SSE2 with WSL Ubuntu's MinGW-w64 GCC 10.3.0 (static linking).
 See MOVEWISE_RULES.md and scripts/build-movewise.ps1 inside the source archive.

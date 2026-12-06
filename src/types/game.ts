@@ -1,8 +1,9 @@
 export type Side = "red" | "black";
+export type Difficulty = "入门" | "进阶" | "挑战";
 
 export interface GameOptions {
   side: Side;
-  difficulty: string;
+  difficulty: Difficulty;
 }
 
 export interface GameSnapshot {

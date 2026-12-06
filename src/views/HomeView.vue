@@ -2,15 +2,15 @@
 import { computed, nextTick, ref } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { GameOptions, Side } from "../types/game";
+import type { Difficulty, GameOptions, Side } from "../types/game";
 
 const emit = defineEmits<{ startGame: [options: GameOptions]; requestExit: [] }>();
 
 const dialog = ref<HTMLDialogElement>();
 const panel = ref<"new" | "load" | "about">("new");
 const side = ref<Side>("red");
-const difficulty = ref("入门");
-const difficultyLevels = ["入门", "进阶", "挑战"];
+const difficulty = ref<Difficulty>("入门");
+const difficultyLevels: Difficulty[] = ["入门", "进阶", "挑战"];
 const difficultyIndex = computed({
   get: () => difficultyLevels.indexOf(difficulty.value),
   set: (value: number) => { difficulty.value = difficultyLevels[value]; },

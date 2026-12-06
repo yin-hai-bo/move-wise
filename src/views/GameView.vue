@@ -23,18 +23,44 @@ const turnText = computed(() => {
   return `${snapshot.value.turn === "red" ? "红方" : "黑方"}行棋${snapshot.value.in_check ? " · 将军" : ""}`;
 });
 
-onMounted(async () => {
+async function engineTurn() {
+  const state = snapshot.value;
+  if (!active || !state || state.result !== "ongoing" || state.turn === props.options.side) return;
+  busy.value = true;
+  error.value = "";
   try {
-    if (!isTauri()) throw new Error("请在桌面应用中开始对局，网页预览无法连接本地引擎。");
-    const state = await invoke<GameSnapshot>("game_new", { playerSide: props.options.side });
-    if (active) snapshot.value = state;
+    const next = await invoke<GameSnapshot>("game_engine_move", { gameId: state.game_id, revision: state.revision });
+    if (active) snapshot.value = next;
   } catch (cause) {
     if (active) error.value = cause instanceof Error ? cause.message : String(cause);
   } finally {
     if (active) busy.value = false;
   }
+}
+
+async function startGame() {
+  busy.value = true;
+  error.value = "";
+  try {
+    if (!isTauri()) throw new Error("请在桌面应用中开始对局，网页预览无法连接本地引擎。");
+    const state = await invoke<GameSnapshot>("game_new", { playerSide: props.options.side, difficulty: props.options.difficulty });
+    if (!active) {
+      void invoke("game_end", { gameId: state.game_id }).catch(() => {});
+      return;
+    }
+    snapshot.value = state;
+    await engineTurn();
+  } catch (cause) {
+    if (active) error.value = cause instanceof Error ? cause.message : String(cause);
+  } finally {
+    if (active) busy.value = false;
+  }
+}
+onMounted(startGame);
+onUnmounted(() => {
+  active = false;
+  if (snapshot.value) void invoke("game_end", { gameId: snapshot.value.game_id }).catch(() => {});
 });
-onUnmounted(() => { active = false; });
 
 async function selectSquare(square: string) {
   const state = snapshot.value;
@@ -58,6 +84,7 @@ async function selectSquare(square: string) {
     if (active) {
       snapshot.value = next;
       selected.value = null;
+      await engineTurn();
     }
   } catch (cause) {
     if (active) error.value = cause instanceof Error ? cause.message : String(cause);
@@ -81,16 +108,17 @@ async function selectSquare(square: string) {
         <section class="study-card" aria-labelledby="game-status-title">
           <div class="card-heading"><h2 id="game-status-title">当前棋局</h2><span class="round-label">第 {{ Math.floor((snapshot?.moves.length ?? 0) / 2) + 1 }} 回合</span></div>
           <div class="turn-indicator" aria-live="polite"><span />{{ turnText }}</div>
-          <p class="card-description">你执{{ options.side === 'red' ? '红' : '黑' }}，{{ options.difficulty }}难度。{{ canPlay ? '请选择棋子，再点击高亮落点。' : snapshot?.result === 'ongoing' ? '等待对方走棋，自动应手尚未开放。' : '' }}</p>
-          <div class="engine-status" :class="{ connected: snapshot }"><span />{{ snapshot ? '皮卡鱼规则引擎已连接' : busy ? '正在连接规则引擎…' : '规则引擎未连接' }}</div>
+          <p class="card-description">你执{{ options.side === 'red' ? '红' : '黑' }}，{{ options.difficulty }}难度。{{ canPlay ? '请选择棋子，再点击高亮落点。' : snapshot?.result === 'ongoing' ? busy ? '皮卡鱼正在思考…' : '引擎应手暂未完成，请重试。' : '' }}</p>
+          <div class="engine-status" :class="{ connected: snapshot && !error }"><span />{{ error ? '引擎连接异常' : snapshot ? busy && snapshot.turn !== options.side && snapshot.result === 'ongoing' ? '皮卡鱼正在思考…' : '皮卡鱼已就绪' : busy ? '正在准备棋局…' : '引擎未连接' }}</div>
           <p v-if="error" class="game-error" role="alert">{{ error }}</p>
+          <button v-if="error && !busy && (!snapshot || snapshot.result === 'ongoing' && snapshot.turn !== options.side)" class="retry-engine" @click="snapshot ? engineTurn() : startGame()">重试连接</button>
         </section>
         <section class="study-card moves-card" aria-labelledby="moves-title">
           <div class="card-heading"><h2 id="moves-title">着法记录</h2><span class="round-label">{{ snapshot?.moves.length ?? 0 }} 步</span></div>
           <ol v-if="snapshot?.moves.length" class="move-list"><li v-for="(move, index) in snapshot.moves" :key="index"><span>{{ index % 2 === 0 ? '红方' : '黑方' }}</span>{{ move.slice(0, 2) }} → {{ move.slice(2) }}</li></ol>
           <div v-else class="moves-empty"><span>棋</span><p>棋局已摆好，静候第一步。</p><small>走棋后将在这里记录双方着法</small></div>
         </section>
-        <section class="coach-note"><span class="coach-mark">✧</span><div><h2>理解每一步</h2><p>已支持己方合法走棋。引擎应手、评分与着法讲解将在后续开放。</p></div></section>
+        <section class="coach-note"><span class="coach-mark">✧</span><div><h2>理解每一步</h2><p>与皮卡鱼对弈，在实践中积累。评分与着法讲解将在后续开放。</p></div></section>
         <button class="back-home" @click="$emit('back')">← 返回首页</button>
       </aside>
     </div>
@@ -119,6 +147,7 @@ async function selectSquare(square: string) {
 .engine-status > span { width: 5px; height: 5px; background: #7a8574; border-radius: 50%; }
 .engine-status.connected > span { background: #a6bb7e; }
 .game-error { color: #e8aa92; font-size: 11px; line-height: 1.8; margin: 12px 0 0; }
+.retry-engine { margin-top: 10px; padding: 6px 10px; color: #ddc69f; border: 1px solid #41513f; border-radius: 4px; background: #1b2a22; font-size: 11px; }
 .move-list { padding: 0; margin: 16px 0 0; list-style: none; max-height: 160px; overflow-y: auto; }
 .move-list li { display: flex; justify-content: space-between; padding: 9px 0; color: #d5bd92; font-size: 12px; border-top: 1px solid #c3d1b512; }
 .move-list li span { color: #9da992; }

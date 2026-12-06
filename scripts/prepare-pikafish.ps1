@@ -20,11 +20,7 @@ $manifestPath = Join-Path $projectRoot "third_party/pikafish/engine.json"
 $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $resourceRoot = Join-Path $projectRoot "src-tauri/resources/pikafish"
 
-if (-not $EngineRepository) {
-    $assets = @(
-        @{ Name = "pikafish.exe"; Hash = $manifest.binarySha256 },
-        @{ Name = "Pikafish-source.zip"; Hash = $manifest.sourceSha256 }
-    )
+function Prepare-Downloads([array]$assets) {
     foreach ($asset in $assets) {
         if ($asset.Hash -notmatch '^[a-fA-F0-9]{64}$') {
             throw "Missing or invalid SHA-256 for $($asset.Name) in engine.json."
@@ -47,7 +43,7 @@ if (-not $EngineRepository) {
         [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
         foreach ($asset in $missing) {
             $path = Join-Path $downloadRoot $asset.Name
-            $url = "$($manifest.releaseUrl)/$($asset.Name)"
+            $url = $asset.Url
             Write-Host "Downloading $url"
             $downloadOptions = @{}
             # Windows PowerShell 5.1 does not automatically honor HTTPS_PROXY.
@@ -71,6 +67,15 @@ if (-not $EngineRepository) {
         Remove-Item -LiteralPath $downloadRoot -Force
     }
     Write-Host "Prepared and verified Pikafish release resources."
+}
+
+$networkAsset = @{ Name = "pikafish.nnue"; Hash = $manifest.networkSha256; Url = $manifest.networkUrl }
+if (-not $EngineRepository) {
+    Prepare-Downloads @(
+        @{ Name = "pikafish.exe"; Hash = $manifest.binarySha256; Url = "$($manifest.releaseUrl)/pikafish.exe" },
+        @{ Name = "Pikafish-source.zip"; Hash = $manifest.sourceSha256; Url = "$($manifest.releaseUrl)/Pikafish-source.zip" },
+        $networkAsset
+    )
     return
 }
 if (-not (Test-Path -LiteralPath $EngineRepository -PathType Container)) {
@@ -109,3 +114,4 @@ try {
 
 Write-Host "Prepared Pikafish executable and corresponding source archive."
 Write-Host "SHA-256: $digest"
+Prepare-Downloads @($networkAsset)

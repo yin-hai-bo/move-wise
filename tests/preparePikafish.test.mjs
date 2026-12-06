@@ -18,7 +18,7 @@ async function fixture(t) {
     dir => mkdir(path.join(root, dir), { recursive: true }),
   ));
   await copyFile(new URL("../scripts/prepare-pikafish.ps1", import.meta.url), path.join(root, "scripts/prepare-pikafish.ps1"));
-  const assets = { "pikafish.exe": "test executable", "Pikafish-source.zip": "test source archive" };
+  const assets = { "pikafish.exe": "test executable", "Pikafish-source.zip": "test source archive", "pikafish.nnue": "test network" };
   const responses = { ...assets };
   const requests = [];
   const server = createServer((req, res) => {
@@ -33,6 +33,8 @@ async function fixture(t) {
     releaseUrl: `http://127.0.0.1:${server.address().port}`,
     binarySha256: hash(assets["pikafish.exe"]),
     sourceSha256: hash(assets["Pikafish-source.zip"]),
+    networkUrl: `http://127.0.0.1:${server.address().port}/pikafish.nnue`,
+    networkSha256: hash(assets["pikafish.nnue"]),
   }), "utf8");
   return {
     assets, responses, requests,
@@ -55,15 +57,16 @@ windowsTest("engine prepare downloads verified assets and reuses them offline", 
   const first = await f.run();
   assert.equal(first.code, 0, first.output);
   for (const [name, content] of Object.entries(f.assets)) assert.equal(await f.read(name), content);
-  assert.equal(f.requests.length, 2);
+  assert.equal(f.requests.length, 3);
   const second = await f.run();
   assert.equal(second.code, 0, second.output);
-  assert.equal(f.requests.length, 2, "matching resources must not access the network");
+  assert.equal(f.requests.length, 3, "matching resources must not access the network");
 });
 
 windowsTest("engine prepare repairs only the mismatched resource", async t => {
   const f = await fixture(t);
   await f.write("pikafish.exe", f.assets["pikafish.exe"]);
+  await f.write("pikafish.nnue", f.assets["pikafish.nnue"]);
   await f.write("Pikafish-source.zip", "corrupt source");
   const result = await f.run();
   assert.equal(result.code, 0, result.output);
@@ -88,6 +91,16 @@ for (const failure of ["checksum", "404"]) {
     assert.deepEqual((await f.files()).sort(), ["Pikafish-source.zip", "pikafish.exe"]);
   });
 }
+
+windowsTest("network checksum failure does not install any staged assets", async t => {
+  const f = await fixture(t);
+  f.responses["pikafish.nnue"] = "unexpected network";
+  const result = await f.run();
+  assert.notEqual(result.code, 0, result.output);
+  assert.match(result.output, /SHA-256 mismatch for pikafish.nnue/);
+  assert.equal(f.requests.length, 3);
+  assert.deepEqual(await f.files(), []);
+});
 
 windowsTest("explicit local repository mode does not fall back to downloads", async t => {
   const f = await fixture(t);

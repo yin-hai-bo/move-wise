@@ -2,7 +2,26 @@
 
 面向单人学习的中国象棋桌面应用，使用 Vue 3、TypeScript 和 Tauri 2（Rust）构建。目标是支持与不同难度的象棋引擎对弈，通过着法评分、意图讲解和复盘帮助用户提高棋力。
 
-当前已实现首页、新局设置、棋盘与执棋方向、己方棋子操作，以及基于改造版 Pikafish 的合法着法和历史规则裁决。引擎自动应手、难度控制、评分讲解、复盘和存档功能仍待实现。目前选择红方后可走出己方第一步；选择黑方时会等待尚未接入的引擎先行。
+当前已实现首页、新局设置、棋盘与执棋方向、己方棋子操作、Pikafish 自动应手、三档搜索难度，以及合法着法和历史规则裁决。可以执红先走，也可以执黑让引擎先走；评分讲解、复盘和存档功能仍待实现。
+
+## 人机对弈
+
+从首页开始新局，选择执棋方和难度。己方始终显示在下方，先选棋子，再点击高亮落点；引擎思考期间暂时禁止操作棋子，仍可返回首页。
+
+- 引擎通过标准 UCI 接口搜索，每次发送从初始局面开始的完整着法历史。
+- 所有落子（含引擎应手）都须通过 `--rules` 服务验证后才更新棋盘；胜负、将死、困毙和重复局面裁决也来自规则服务。
+- 引擎异常时保留已经落定的棋局，显示错误并允许重试；不会撤销玩家已经成功走出的着法。
+- 返回首页、开始新局和退出程序会取消搜索并结束相应子进程。旧棋局的响应不会写入新棋局。
+
+这版 Pikafish 没有内置 Skill Level 或 Elo 限制选项，因此以搜索预算控制难度。引擎固定使用 1 个搜索线程、32 MiB 哈希表，单步搜索达到下面任一上限就结束：
+
+| 难度 | 搜索深度上限 | 节点数上限 | 搜索时间上限 |
+|---|---:|---:|---:|
+| 入门 | 1 | 500 | 200 ms |
+| 进阶 | 5 | 12,000 | 600 ms |
+| 挑战 | 12 | 150,000 | 1,800 ms |
+
+这些档位不对应固定 Elo，“入门”也不保证模拟初学者。实际棋力随局面和硬件变化；引擎启动及网络载入时间另计。
 
 ## 开发环境
 
@@ -37,18 +56,21 @@ pnpm tauri dev
 pnpm engine:prepare
 ```
 
-脚本读取 `third_party/pikafish/engine.json` 中的固定下载地址和 SHA256，不跟随 `latest`。当前使用 [pikafish-rules-v1](https://github.com/yin-hai-bo/move-wise/releases/tag/pikafish-rules-v1)，下载以下两个附件：
+脚本读取 `third_party/pikafish/engine.json` 中的下载地址和 SHA256。EXE 和源码 ZIP 来自固定的 [pikafish-rules-v1](https://github.com/yin-hai-bo/move-wise/releases/tag/pikafish-rules-v1)，NNUE 权重来自官方 Networks 发布页：
 
 | 附件 | 用途 |
 |---|---|
 | `pikafish.exe` | 改造版 Windows 引擎，通过独立进程提供 `--rules` JSON 接口 |
 | `Pikafish-source.zip` | 与该引擎对应的完整源码、构建说明和回归测试 |
+| `pikafish.nnue` | UCI 搜索使用的官方评估网络，约 50 MB，采用独立的 NNUE 许可 |
 
-文件放入 `src-tauri/resources/pikafish/`，它们被 Git 忽略，但会作为 Tauri 资源随应用打包。完整许可证和来源说明分别由同目录的 `COPYING.txt`、`SOURCE.md` 提供。
+文件放入 `src-tauri/resources/pikafish/`，它们被 Git 忽略，但会作为 Tauri 资源随应用打包。完整许可证和来源说明由同目录的 `COPYING.txt`、`NNUE-LICENSE.md`、`SOURCE.md` 提供。当前按非商业开发用途接入官方权重，未经官方授权不得商用。
+
+官方权重地址中的 `master-net` 可能由上游更新，因此我们同时锁定 `networkSha256`。上游更换文件时准备脚本会因校验失败而停止，不会自动接受新权重；需要核对引擎兼容性及许可后人工升级清单。
 
 准备过程如下：
 
-1. 检查本地两个文件的 SHA256；两个文件均匹配时直接结束，无需访问网络。
+1. 检查本地三个文件的 SHA256；全部匹配时直接结束，无需访问网络。
 2. 只下载缺失或校验不匹配的文件，先保存到临时目录。
 3. 所有待下载文件校验通过后，再复制到资源目录。
 4. 下载、HTTP 请求或校验失败时返回非零退出码，不用未验证的下载内容覆盖现有资源，并清理临时下载文件。
@@ -63,7 +85,7 @@ pnpm engine:prepare
 pnpm engine:prepare -EngineRepository "C:\dev\Pikafish"
 ```
 
-此模式不从 Release 下载，也不自动安装工具或编译。它会验证：
+此模式从本地仓库准备 EXE 和源码 ZIP，不自动安装工具或编译；NNUE 权重仍按清单下载或复用。它会验证：
 
 - 源码 `HEAD` 的 Git tree 与清单中的 `sourceTree` 一致。
 - 已跟踪的源码没有未提交修改。
@@ -80,11 +102,13 @@ pnpm engine:prepare -EngineRepository "C:\dev\Pikafish"
 5. 人工核对产物，更新 `engine.json` 的 `releaseUrl`、`sourceTree`、`binarySha256`、`sourceSha256`，同步更新 `SOURCE.md`。
 6. 运行准备命令和测试，审核后提交清单、补丁和文档。EXE 与 ZIP 不提交到 Git。
 
+如更换权重，还须更新 `networkUrl`、`networkSha256` 和 `NNUE-LICENSE.md`，验证新权重与引擎兼容；权重文件也不提交到 Git。引擎源代码许可不替代权重的使用许可。
+
 不要直接覆盖旧版本附件来升级引擎，也不要把下载后计算出的新校验值自动当成可信版本。GitHub 自动生成的 MoveWise `Source code (zip)` 不包含完整 Pikafish 源码，不能替代手动上传的 `Pikafish-source.zip`。
 
 ### 常见问题
 
-- **GitHub 无法连接或下载超时**：检查网络和代理是否能访问 GitHub 及其附件服务，随后重试。脚本支持通过 `HTTPS_PROXY` 环境变量指定代理，避免 Windows PowerShell 5.1 忽略该变量；本机回环地址不使用此代理。未设置时使用系统默认代理行为。已有匹配资源可以离线复用，也可以从可信机器取得同版本的两个附件，放入资源目录，再运行准备命令校验。
+- **GitHub 无法连接或下载超时**：检查网络和代理是否能访问 GitHub 及其附件服务，随后重试。脚本支持通过 `HTTPS_PROXY` 环境变量指定代理，避免 Windows PowerShell 5.1 忽略该变量；本机回环地址不使用此代理。未设置时使用系统默认代理行为。已有匹配资源可以离线复用，也可以从可信机器取得同版本的 EXE、源码 ZIP 和权重，放入资源目录，再运行准备命令校验。
 - **SHA256 不匹配**：检查 Release 附件是否被替换、下载是否完整、清单是否对应正确版本。不要为了通过检查直接修改清单中的校验值。
 - **本地模式提示源码版本不一致**：按补丁说明恢复固定基线；不能只因为引擎名称相同就使用其他版本。
 - **本地重新编译后 EXE 校验失败**：编译器版本、选项或构建时间可能改变二进制内容。先验证新构建，再按更新版本流程记录产物。
@@ -126,4 +150,4 @@ cargo fmt --manifest-path src-tauri/Cargo.toml
 
 ## 许可
 
-MoveWise 自有代码使用 [MIT 许可证](LICENSE)。Pikafish 使用 GPL-3.0-or-later，通过独立进程与 MoveWise 通信。完整对应源码 ZIP 和许可证仍随应用分发，详见 [第三方许可说明](THIRD_PARTY_NOTICES.md)。
+MoveWise 自有代码使用 [MIT 许可证](LICENSE)。Pikafish 使用 GPL-3.0-or-later，通过独立进程与 MoveWise 通信。完整对应源码 ZIP 和许可证仍随应用分发。官方 NNUE 权重单独许可，未经授权不得商用；当前仅按非商业开发用途接入，详见 [第三方许可说明](THIRD_PARTY_NOTICES.md) 和 [权重许可原文](src-tauri/resources/pikafish/NNUE-LICENSE.md)。

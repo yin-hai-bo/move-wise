@@ -34,8 +34,8 @@ git -C Pikafish-movewise am "<MoveWise>/third_party/pikafish/patches/0001-add-st
 
 资源目录固定为 `src-tauri/resources/pikafish/`：
 
-- `pikafish.exe`、`Pikafish-source.zip`：本地准备、Git 忽略，运行和打包时使用。
-- `COPYING.txt`、`SOURCE.md`：由 Git 管理。
+- `pikafish.exe`、`Pikafish-source.zip`、`pikafish.nnue`：本地准备、Git 忽略，运行和打包时使用。
+- `COPYING.txt`、`SOURCE.md`、`NNUE-LICENSE.md`：由 Git 管理。
 - 本目录的补丁、`engine.json` 和项目的准备脚本：由 Git 管理。
 
 默认从固定的 GitHub Release 下载 EXE 和完整源码 ZIP，并按照 `engine.json` 校验两者的 SHA-256。匹配的本地文件直接复用，无需网络：
@@ -44,13 +44,15 @@ git -C Pikafish-movewise am "<MoveWise>/third_party/pikafish/patches/0001-add-st
 pnpm engine:prepare
 ```
 
-开发引擎时，可显式指定本地仓库，此模式不会下载：
+开发引擎时，可显式指定本地仓库，EXE 和源码 ZIP 从该仓库准备：
 
 ```powershell
 pnpm engine:prepare -EngineRepository "D:\src\Pikafish"
 ```
 
 本地模式不修改源仓库。它检查源码树版本、已跟踪文件是否干净及 EXE 的 SHA-256，再复制程序并从该源码提交生成 ZIP。源码树相同即可，允许 `git am` 后提交编号变化。ZIP 元数据可能随提交变化，本地模式不要求 ZIP 的字节校验值与 Release 附件相同。
+
+两种模式都会下载或复用清单中 SHA-256 锁定的官方 NNUE 权重。权重单独许可，当前仅按非商业开发用途接入，详情见资源目录的 `NNUE-LICENSE.md`。
 
 脚本不自动安装工具或重新编译。尚未构建时，按前述恢复步骤取得源码，在引擎仓库运行 `scripts/build-movewise.ps1`，然后准备资源。编译器版本、构建时间或选项可能影响 EXE 校验值；新构建须经验证后同步更新 `engine.json` 和 `SOURCE.md`，脚本不会自动接受不匹配的二进制文件。
 

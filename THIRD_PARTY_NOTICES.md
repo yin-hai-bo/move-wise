@@ -13,7 +13,15 @@ MoveWise 自有代码采用根目录 `LICENSE` 中的 MIT 许可证。该许可�
 - 对应源码、构建方法及回归测试随程序提供，位于 `src-tauri/resources/pikafish/Pikafish-source.zip`；安装后的资源目录中为 `pikafish/Pikafish-source.zip`。
 - EXE 和源码 ZIP 是被 Git 忽略的本地产物，运行 `pnpm engine:prepare` 准备；它们仍会随安装包分发。准备及版本校验方法见 `third_party/pikafish/README.md`。
 - 完整许可证位于同目录的 `COPYING.txt`，准确源码版本及程序校验值记录在 `SOURCE.md`。
-- 当前集成仅使用规则模式，不随包提供 NNUE 权重。后续加入权重或其他数据时需单独记录其来源与许可。
+- 当前集成使用 `--rules` 进行规则裁决，并通过原有 UCI 接口搜索应手；两个入口均由独立进程提供。
+
+## Pikafish NNUE 权重
+
+- 来源：https://github.com/official-pikafish/Networks ，文件名 `pikafish.nnue`。
+- 权重使用独立的 NNUE-License，要求合法使用，未经授权不得商用；并非 MIT 或引擎的 GPL 授权范围。
+- 当前按非商业开发用途接入并随包分发；商用前需另行取得官方授权。
+- 权重许可原文、来源地址、核对日期和 SHA-256 位于 `src-tauri/resources/pikafish/NNUE-LICENSE.md`，随程序保留。
+- 权重由准备脚本下载并校验，不由 Git 跟踪。准确下载地址和 SHA-256 记录在 `third_party/pikafish/engine.json`。
 
 发布包含 Pikafish 的程序时，应一并保留对应许可证、版权与修改说明，以及能够生成所分发版本的对应源码和构建说明。
 

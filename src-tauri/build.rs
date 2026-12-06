@@ -1,6 +1,6 @@
 fn main() {
     let resources = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/pikafish");
-    for artifact in ["pikafish.exe", "Pikafish-source.zip"] {
+    for artifact in ["pikafish.exe", "Pikafish-source.zip", "pikafish.nnue"] {
         let path = resources.join(artifact);
         println!("cargo:rerun-if-changed={}", path.display());
         assert!(

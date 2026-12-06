@@ -1,9 +1,13 @@
+use crate::engine::{self, Difficulty, SearchControl};
 use serde::{Deserialize, Serialize};
 use std::{
     io::{BufRead, BufReader, Write},
     path::PathBuf,
     process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc::{self, Receiver},
+    sync::{
+        Arc,
+        mpsc::{self, Receiver},
+    },
     time::Duration,
 };
 
@@ -42,6 +46,19 @@ pub struct GameSnapshot {
     moves: Vec<String>,
     #[serde(flatten)]
     position: Position,
+}
+
+pub struct SearchRequest {
+    engine_path: PathBuf,
+    game: GameSnapshot,
+    difficulty: Difficulty,
+    cancelled: Arc<SearchControl>,
+}
+
+impl SearchRequest {
+    pub fn run(&self) -> Result<String, String> {
+        engine::search(&self.engine_path, &self.game.moves, self.difficulty, &self.cancelled)
+    }
 }
 
 struct RulesProcess {
@@ -123,6 +140,9 @@ pub struct GameService {
     engine: Option<RulesProcess>,
     current: Option<GameSnapshot>,
     next_id: u64,
+    difficulty: Difficulty,
+    cancelled: Arc<SearchControl>,
+    thinking: bool,
 }
 
 impl GameService {
@@ -132,6 +152,9 @@ impl GameService {
             engine: None,
             current: None,
             next_id: 0,
+            difficulty: Difficulty::Beginner,
+            cancelled: Arc::new(SearchControl::default()),
+            thinking: false,
         }
     }
 
@@ -147,7 +170,10 @@ impl GameService {
         result
     }
 
-    pub fn new_game(&mut self, player_side: Side) -> Result<GameSnapshot, String> {
+    pub fn new_game(&mut self, player_side: Side, difficulty: Difficulty) -> Result<GameSnapshot, String> {
+        self.shutdown();
+        self.cancelled = Arc::new(SearchControl::default());
+        self.difficulty = difficulty;
         let position = self.query(&[])?;
         self.next_id += 1;
         let snapshot = GameSnapshot {
@@ -175,8 +201,14 @@ impl GameService {
         if !current.position.legal_moves.contains(&movement) {
             return Err("这一步不合法，请选择高亮的落点。".to_owned());
         }
+        self.apply_move(movement)
+    }
+
+    fn apply_move(&mut self, movement: String) -> Result<GameSnapshot, String> {
+        let current = self.current.as_ref().ok_or("请先开始新局。")?;
         let mut moves = current.moves.clone();
         let player_side = current.player_side;
+        let game_id = current.game_id;
         moves.push(movement);
         let position = self.query(&moves)?;
         let snapshot = GameSnapshot {
@@ -190,7 +222,49 @@ impl GameService {
         Ok(snapshot)
     }
 
+    pub fn prepare_search(&mut self, game_id: u64, revision: usize) -> Result<SearchRequest, String> {
+        let current = self.current.as_ref().ok_or("请先开始新局。")?;
+        if current.game_id != game_id || current.revision != revision {
+            return Err("棋局已变化，请使用当前局面重试。".into());
+        }
+        if current.position.result != GameResult::Ongoing || current.position.turn == current.player_side {
+            return Err("当前无需引擎走棋。".into());
+        }
+        if self.thinking {
+            return Err("引擎正在思考，请稍候。".into());
+        }
+        self.thinking = true;
+        Ok(SearchRequest {
+            engine_path: self.engine_path.clone(),
+            game: current.clone(),
+            difficulty: self.difficulty,
+            cancelled: Arc::clone(&self.cancelled),
+        })
+    }
+
+    pub fn finish_search(&mut self, request: SearchRequest, result: Result<String, String>) -> Result<GameSnapshot, String> {
+        let current = self.current.as_ref().ok_or("棋局已结束。")?;
+        if request.cancelled.is_cancelled() || current.game_id != request.game.game_id || current.revision != request.game.revision {
+            return Err("棋局已变化，搜索结果已丢弃。".into());
+        }
+        self.thinking = false;
+        let movement = result?;
+        if !current.position.legal_moves.contains(&movement) {
+            return Err("引擎返回了不合法着法，请重试。".into());
+        }
+        self.apply_move(movement)
+    }
+
+    pub fn end_game(&mut self, game_id: u64) {
+        if self.current.as_ref().is_some_and(|game| game.game_id == game_id) {
+            self.shutdown();
+        }
+    }
+
     pub fn shutdown(&mut self) {
+        self.cancelled.cancel();
+        self.current = None;
+        self.thinking = false;
         self.engine = None;
     }
 }
@@ -211,7 +285,7 @@ mod tests {
     #[test]
     fn missing_engine_is_reported() {
         let mut service = GameService::new(PathBuf::from("missing-pikafish.exe"));
-        assert!(service.new_game(Side::Red).is_err());
+        assert!(service.new_game(Side::Red, Difficulty::Beginner).is_err());
         assert!(service.current.is_none());
     }
 
@@ -224,7 +298,7 @@ mod tests {
     #[test]
     fn real_engine_checks_moves_and_keeps_authoritative_state() {
         let mut service = service();
-        let start = service.new_game(Side::Red).unwrap();
+        let start = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
         assert_eq!(start.position.legal_moves.len(), 44);
         assert!(service.make_move(start.game_id, 0, "b0d1".into()).is_err());
         assert_eq!(service.current.as_ref().unwrap().revision, 0);
@@ -239,11 +313,11 @@ mod tests {
     #[test]
     fn stale_games_and_wrong_turns_are_rejected() {
         let mut service = service();
-        let old = service.new_game(Side::Red).unwrap();
-        let black = service.new_game(Side::Black).unwrap();
+        let old = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
+        let black = service.new_game(Side::Black, Difficulty::Beginner).unwrap();
         assert!(service.make_move(old.game_id, 0, "b0a2".into()).is_err());
         assert!(service.make_move(black.game_id, 0, "b0a2".into()).is_err());
-        let red = service.new_game(Side::Red).unwrap();
+        let red = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
         assert!(service.make_move(red.game_id, 1, "b0a2".into()).is_err());
     }
 
@@ -251,17 +325,25 @@ mod tests {
     #[test]
     fn engine_is_reaped_on_shutdown_and_recreated_on_demand() {
         let mut service = service();
-        service.new_game(Side::Red).unwrap();
+        service.new_game(Side::Red, Difficulty::Beginner).unwrap();
         service.shutdown();
         assert!(service.engine.is_none());
-        assert_eq!(service.new_game(Side::Red).unwrap().position.legal_moves.len(), 44);
+        assert_eq!(
+            service
+                .new_game(Side::Red, Difficulty::Beginner)
+                .unwrap()
+                .position
+                .legal_moves
+                .len(),
+            44
+        );
     }
 
     #[cfg(windows)]
     #[test]
     fn failed_engine_does_not_commit_a_move_and_can_recover() {
         let mut service = service();
-        let start = service.new_game(Side::Red).unwrap();
+        let start = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
         let engine = service.engine.as_mut().unwrap();
         engine.child.kill().unwrap();
         engine.child.wait().unwrap();
@@ -288,5 +370,85 @@ mod tests {
         let (_sender, replies) = mpsc::channel();
         let mut process = RulesProcess { child, stdin, replies };
         assert!(process.query(&[]).unwrap_err().contains("未及时响应"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn engine_moves_are_validated_and_failed_searches_can_retry() {
+        let mut service = service();
+        let start = service.new_game(Side::Black, Difficulty::Beginner).unwrap();
+        let request = service.prepare_search(start.game_id, 0).unwrap();
+        assert!(service.prepare_search(start.game_id, 0).is_err());
+        assert!(service.finish_search(request, Err("search failed".into())).is_err());
+        assert_eq!(service.current.as_ref().unwrap().revision, 0);
+        let request = service.prepare_search(start.game_id, 0).unwrap();
+        assert!(service.finish_search(request, Ok("a0a9".into())).is_err());
+        assert_eq!(service.current.as_ref().unwrap().revision, 0);
+        let request = service.prepare_search(start.game_id, 0).unwrap();
+        let next = service.finish_search(request, Ok("b0a2".into())).unwrap();
+        assert_eq!(next.revision, 1);
+        assert_eq!(next.position.turn, Side::Black);
+        assert!(service.prepare_search(next.game_id, next.revision).is_err());
+        assert_eq!(service.make_move(next.game_id, next.revision, "b9a7".into()).unwrap().revision, 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn leaving_or_replacing_a_game_discards_its_search() {
+        let mut service = service();
+        let old = service.new_game(Side::Black, Difficulty::Beginner).unwrap();
+        let request = service.prepare_search(old.game_id, 0).unwrap();
+        let new = service.new_game(Side::Black, Difficulty::Challenge).unwrap();
+        let new_request = service.prepare_search(new.game_id, 0).unwrap();
+        assert!(request.cancelled.is_cancelled());
+        assert!(service.finish_search(request, Ok("b0a2".into())).is_err());
+        assert!(service.thinking, "old response must not clear a new game's search");
+        service.end_game(old.game_id);
+        assert!(service.current.is_some(), "late page cleanup must not close a new game");
+        service.end_game(new.game_id);
+        assert!(new_request.cancelled.is_cancelled());
+        assert!(service.finish_search(new_request, Ok("b0a2".into())).is_err());
+        assert!(service.current.is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn history_adjudication_ends_the_game_and_prevents_more_searches() {
+        let mut service = service();
+        let mut state = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
+        for (human, engine) in [("b0a2", "b9a7"), ("a2b0", "a7b9"), ("b0a2", "b9a7"), ("a2b0", "a7b9")] {
+            state = service.make_move(state.game_id, state.revision, human.into()).unwrap();
+            let request = service.prepare_search(state.game_id, state.revision).unwrap();
+            state = service.finish_search(request, Ok(engine.into())).unwrap();
+        }
+        assert_eq!(state.position.result, GameResult::Draw);
+        assert!(state.position.legal_moves.is_empty());
+        assert!(service.prepare_search(state.game_id, state.revision).is_err());
+        assert!(service.make_move(state.game_id, state.revision, "b0a2".into()).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn real_uci_engine_replies_for_both_sides_at_every_difficulty() {
+        for difficulty in [Difficulty::Beginner, Difficulty::Intermediate, Difficulty::Challenge] {
+            for side in [Side::Red, Side::Black] {
+                let mut service = service();
+                let mut state = service.new_game(side, difficulty).unwrap();
+                for _ in 0..2 {
+                    if state.position.turn == side {
+                        let movement = state.position.legal_moves[0].clone();
+                        state = service.make_move(state.game_id, state.revision, movement).unwrap();
+                    }
+                    let request = service.prepare_search(state.game_id, state.revision).unwrap();
+                    let movement = request.run().unwrap();
+                    assert!(state.position.legal_moves.contains(&movement));
+                    let revision = state.revision;
+                    state = service.finish_search(request, Ok(movement)).unwrap();
+                    assert_eq!(state.revision, revision + 1);
+                    assert_eq!(state.position.turn, side);
+                }
+                service.end_game(state.game_id);
+            }
+        }
     }
 }

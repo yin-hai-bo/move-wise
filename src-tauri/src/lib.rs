@@ -1,5 +1,7 @@
+mod engine;
 mod game;
 
+use engine::Difficulty;
 use game::{GameService, GameSnapshot, Side};
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
@@ -7,11 +9,35 @@ use tauri::Manager;
 struct GameState(Arc<Mutex<GameService>>);
 
 #[tauri::command]
-async fn game_new(state: tauri::State<'_, GameState>, player_side: Side) -> Result<GameSnapshot, String> {
+async fn game_new(state: tauri::State<'_, GameState>, player_side: Side, difficulty: Difficulty) -> Result<GameSnapshot, String> {
     let service = Arc::clone(&state.0);
-    tauri::async_runtime::spawn_blocking(move || service.lock().map_err(|_| "棋局状态不可用。")?.new_game(player_side))
+    tauri::async_runtime::spawn_blocking(move || service.lock().map_err(|_| "棋局状态不可用。")?.new_game(player_side, difficulty))
         .await
         .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn game_engine_move(state: tauri::State<'_, GameState>, game_id: u64, revision: usize) -> Result<GameSnapshot, String> {
+    let service = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let request = service.lock().map_err(|_| "棋局状态不可用。")?.prepare_search(game_id, revision)?;
+        // Search outside the game lock so leaving the page can cancel it immediately.
+        let result = request.run();
+        service.lock().map_err(|_| "棋局状态不可用。")?.finish_search(request, result)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn game_end(state: tauri::State<'_, GameState>, game_id: u64) -> Result<(), String> {
+    let service = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        service.lock().map_err(|_| "棋局状态不可用。")?.end_game(game_id);
+        Ok(())
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
@@ -48,7 +74,14 @@ pub fn run() {
             app.manage(GameState(Arc::new(Mutex::new(GameService::new(engine)))));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![greet, is_debug_build, game_new, game_make_move])
+        .invoke_handler(tauri::generate_handler![
+            greet,
+            is_debug_build,
+            game_new,
+            game_make_move,
+            game_engine_move,
+            game_end
+        ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app, event| {
