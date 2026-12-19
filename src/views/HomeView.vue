@@ -2,6 +2,7 @@
 import { computed, nextTick, ref } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import appIcon from "../../src-tauri/icons/128x128.png";
 import type { Difficulty, GameOptions, Side } from "../types/game";
 
 const emit = defineEmits<{ startGame: [options: GameOptions]; requestExit: [] }>();
@@ -116,8 +117,21 @@ async function openGitHub(event: MouseEvent) {
         <p class="eyebrow">CONTINUE YOUR JOURNEY</p><h2 id="panel-title">回到你的棋局</h2><div class="empty-state"><span>棋</span><h3>让每一局思考，都有迹可循</h3><p>存档功能将在对局功能接入后开放。<br />届时可在这里继续对局、回看与复盘。</p></div>
       </template>
       <template v-else-if="panel === 'about'">
-        <p class="eyebrow">ABOUT MOVEWISE</p><h2 id="panel-title">弈知 <span class="version">v0.1.0</span></h2><p class="about-slogan">Understand Every Move.</p><p class="modal-description">为每一个想下得更明白的人。<br />通过人机对弈、逐步分析与复盘，理解着法背后的思路，让每一局都成为下一次进步的起点。</p><p class="about-github"><a :href="githubUrl" target="_blank" rel="noopener noreferrer" @click="openGitHub">https://github.com/yin-hai-bo/move-wise</a></p><p v-if="error" class="development-note" role="alert">{{ error }}</p>
+        <div class="about-heading">
+          <img :src="appIcon" alt="" width="64" height="64" />
+          <div>
+            <p class="eyebrow">ABOUT MOVEWISE</p>
+            <h2 id="panel-title">弈知 <span class="version">v0.1.0</span></h2>
+          </div>
+        </div>
+        <p class="about-slogan">Understand Every Move.</p><p class="modal-description">为每一个想下得更明白的人。<br />通过人机对弈、逐步分析与复盘，理解着法背后的思路，让每一局都成为下一次进步的起点。</p><p class="about-github"><a :href="githubUrl" target="_blank" rel="noopener noreferrer" @click="openGitHub">https://github.com/yin-hai-bo/move-wise</a></p><p v-if="error" class="development-note" role="alert">{{ error }}</p>
       </template>
     </dialog>
   </main>
 </template>
+
+<style scoped>
+.about-heading { display: flex; align-items: center; gap: 16px; }
+.about-heading img { display: block; flex-shrink: 0; }
+.about-heading h2 { margin: 0; }
+</style>
