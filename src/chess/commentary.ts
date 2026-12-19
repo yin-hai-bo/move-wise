@@ -57,11 +57,56 @@ export function scoreView(analysis: PositionAnalysis | undefined) {
   };
 }
 
-export function scoreChange(before: PositionAnalysis | undefined, after: PositionAnalysis | undefined) {
+const meaningfulScoreChange = 30;
+
+function scoreDelta(before: PositionAnalysis | undefined, after: PositionAnalysis | undefined) {
   if (!before || !after || before.game_id !== after.game_id || before.player_side !== after.player_side || after.revision !== before.revision + 1) return null;
   if (before.score?.kind !== "cp" || after.score?.kind !== "cp") return null;
-  const delta = after.score.value - before.score.value;
-  return Math.abs(delta) < 30 ? "局势估值基本保持" : `局势估值约${delta > 0 ? '上升' : '下降'} ${(Math.abs(delta) / 100).toFixed(2)} 分`;
+  return after.score.value - before.score.value;
+}
+
+export function scoreChange(before: PositionAnalysis | undefined, after: PositionAnalysis | undefined) {
+  const delta = scoreDelta(before, after);
+  if (delta === null) return null;
+  return Math.abs(delta) < meaningfulScoreChange ? "局势估值基本保持" : `局势估值约${delta > 0 ? '上升' : '下降'} ${(Math.abs(delta) / 100).toFixed(2)} 分`;
+}
+
+export function scoreDropExplanation(before: PositionAnalysis | undefined, after: PositionAnalysis | undefined) {
+  if (!before || !after || before.game_id !== after.game_id || before.player_side !== after.player_side || after.revision !== before.revision + 1) return null;
+  if (before.turn !== after.player_side || after.turn === after.player_side) return null;
+  const delta = scoreDelta(before, after);
+  const opponentMate = after.score?.kind === "mate" && after.score.value < 0;
+  const newlyLosing = opponentMate && (before.score?.kind === "cp" || (before.score?.kind === "mate" && before.score.value > 0));
+  if (!newlyLosing && (delta === null || delta > -meaningfulScoreChange)) return null;
+  if (!after.line.length) return null;
+
+  const lost: string[] = [];
+  const taken: string[] = [];
+  const played = after.moves[after.revision - 1];
+  let fen = after.fen;
+  let issue = "";
+  const variation = after.line.map((step, index) => {
+    const label = chineseMove(fen, step.movement);
+    const destination = step.movement.slice(2);
+    const target = piecesFromFen(fen).find(piece => piece.square === destination);
+    const piece = target && (names[target.text] ?? target.text);
+    const opponent = index % 2 === 0;
+    if (piece) (opponent ? lost : taken).push(piece);
+    if (opponent && !issue && (piece || step.in_check)) {
+      const movedPiece = index === 0 && played?.slice(2) === destination;
+      const capture = piece ? `吃掉${movedPiece ? '你刚走的' : '你的'}${piece}` : "";
+      const effect = [capture, step.in_check ? "将军" : ""].filter(Boolean).join("并");
+      issue = `参考变化中，对手${index === 0 ? '可立即' : '随后可'}走${label}，${effect}。`;
+    }
+    fen = step.fen;
+    return `${opponent ? '对手' : '你'}${label}`;
+  });
+
+  const exchange = [lost.length ? `你方被吃掉${lost.join('、')}` : "", taken.length ? `对手被吃掉${taken.join('、')}` : ""].filter(Boolean);
+  const consequence = newlyLosing ? "这步之后，引擎找到了对手的杀棋。" : exchange.length ? `走完这段参考变化，${exchange.join('，')}。` : "这条参考变化未揭示具体的掉分原因。";
+  const alternative = before.line[0]?.movement;
+  const comparison = alternative && alternative !== played ? `落子前，引擎推荐${chineseMove(before.fen, alternative)}。` : "";
+  return [issue, `${variation.join(' → ')}。`, consequence, comparison].filter(Boolean).join(" ");
 }
 
 export function responseGuidance(analysis: PositionAnalysis | undefined) {

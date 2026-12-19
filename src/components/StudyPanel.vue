@@ -3,7 +3,7 @@ import { computed, ref, watch } from "vue";
 import ScoreHistory from "./ScoreHistory.vue";
 import { scoreOutcome } from "../chess/scoreHistory";
 import { chineseMove } from "../chess/notation";
-import { describeMove, lastMoveContext, responseGuidance, scoreChange, scoreText, scoreView } from "../chess/commentary";
+import { describeMove, lastMoveContext, responseGuidance, scoreChange, scoreDropExplanation, scoreText, scoreView } from "../chess/commentary";
 import type { BoardPreview, EngineReplies, GameOptions, GameSnapshot, PositionAnalysis } from "../types/game";
 
 const props = defineProps<{ options: GameOptions; snapshot: GameSnapshot | null; positions: GameSnapshot[]; analyses: PositionAnalysis[]; candidates: EngineReplies | null; analysisBusy: boolean; analysisError: string; busy: boolean; error: string; status: string }>();
@@ -29,6 +29,7 @@ const playerTurn = computed(() => position.value?.turn === props.options.side);
 const canAdoptRecommendation = computed(() => !props.busy && historyPly.value === null && step.value === null && props.snapshot?.result === "ongoing" && props.snapshot.turn === props.options.side && analysis.value?.revision === props.snapshot.revision && props.snapshot.legal_moves.includes(line.value[0]?.movement ?? ""));
 const previousAnalysis = computed(() => props.analyses.find(before => before.revision === revision.value - 1));
 const delta = computed(() => scoreChange(previousAnalysis.value, analysis.value));
+const dropExplanation = computed(() => scoreDropExplanation(previousAnalysis.value, analysis.value));
 const continuation = computed(() => {
   if (!playerTurn.value || line.value.length < 2) return null;
   const reply = line.value[1];
@@ -57,19 +58,18 @@ function showRecommendation() { revealed.value = true; }
 function previewRecommendation() {
   if (!props.busy && step.value === null) annotation.value = "response";
 }
-function startLine() { annotation.value = null; step.value = 0; }
+function startLine() { annotation.value = null; hoveredReply.value = null; step.value = 0; }
 function advanceLine(delta: number) { if (step.value !== null) step.value = Math.max(0, Math.min(line.value.length, step.value + delta)); }
 function returnToPosition() { step.value = null; historyPly.value = null; annotation.value = null; hoveredReply.value = null; }
 function review(ply: number) { revealed.value = false; step.value = null; annotation.value = null; hoveredReply.value = null; historyPly.value = ply; }
 function replyLabel(movement: string) { return props.snapshot ? chineseMove(props.snapshot.fen, movement) : ""; }
 function previewReply(movement: string) {
-  if (props.busy || !replyChoices.value.some(choice => choice.movement === movement)) return;
+  if (props.busy || step.value !== null || !replyChoices.value.some(choice => choice.movement === movement)) return;
   annotation.value = null;
-  step.value = null;
   hoveredReply.value = movement;
 }
 function chooseReply(movement: string) {
-  if (props.busy || !replyChoices.value.some(choice => choice.movement === movement)) return;
+  if (props.busy || step.value !== null || !replyChoices.value.some(choice => choice.movement === movement)) return;
   emit("chooseReply", movement);
 }
 function adoptRecommendation() {
@@ -101,7 +101,7 @@ function lineNote(index: number) { return position.value ? describeMove(index ==
       <p class="reply-caption">评分为电脑视角：分数越高对电脑越有利，正分对电脑有利，负分对你有利。</p>
       <p v-if="!replyChoices.length" class="muted">{{ busy ? '皮卡鱼正在搜索不同应手…' : '候选尚未就绪，请重试。' }}</p>
       <div v-else class="reply-options">
-        <button v-for="(choice, index) in replyChoices" :key="choice.movement" class="reply-option" :class="{ previewing: hoveredReply === choice.movement }" :disabled="busy" @mouseenter="previewReply(choice.movement)" @mouseleave="hoveredReply = null" @focus="previewReply(choice.movement)" @blur="hoveredReply = null" @click="chooseReply(choice.movement)">
+        <button v-for="(choice, index) in replyChoices" :key="choice.movement" class="reply-option" :class="{ previewing: hoveredReply === choice.movement }" :disabled="busy || step !== null" @mouseenter="previewReply(choice.movement)" @mouseleave="hoveredReply = null" @focus="previewReply(choice.movement)" @blur="hoveredReply = null" @click="chooseReply(choice.movement)">
           <span><strong>{{ replyLabel(choice.movement) }}</strong><small>{{ index === 0 ? '引擎首选 · ' : '' }}深度 {{ choice.depth }}</small></span><span class="reply-score">{{ scoreText(choice.score) }}</span>
         </button>
         <p v-if="replyChoices.length === 1" class="reply-caption">{{ snapshot?.legal_moves.length === 1 ? '当前仅有一条合法应手。' : '本次搜索得到一条已评分候选。' }}</p>
@@ -112,6 +112,8 @@ function lineNote(index: number) { return position.value ? describeMove(index ==
       <span class="eyebrow">{{ historyPly !== null ? '历史着法解读' : !context ? '开局思路' : playerTurn ? '对手这一步' : '你的这一步' }}</span>
       <div class="move-heading"><h2>{{ context?.label ?? '静候第一步' }}</h2></div>
       <p v-if="delta" class="muted">{{ delta }}（短时搜索估计）。</p>
+      <p v-if="dropExplanation" class="muted">{{ dropExplanation }}</p>
+      <button v-if="dropExplanation && step === null" class="text-action" @click="startLine">预演参考变化 <span aria-hidden="true">→</span></button>
       <p v-if="continuation && position?.result === 'ongoing'" class="muted">{{ continuation }}</p>
     </section>
     <section v-if="!waitingForFirstMove && !showReplyChoices && position?.result === 'ongoing'" class="response-section">
@@ -126,13 +128,13 @@ function lineNote(index: number) { return position.value ? describeMove(index ==
         <p class="muted">{{ guidance.forecast }}</p>
         <button v-if="step === null" class="text-action" @click="startLine">预演后续 {{ line.length }} 步 <span aria-hidden="true">→</span></button>
       </div>
-      <div v-if="step !== null" class="line-preview">
-        <div class="line-heading"><span>参考变化预演</span><button @click="returnToPosition">返回原局面</button></div>
-        <p>{{ step === 0 ? '这是一条参考变化，双方仍可能选择其他着法。' : lineNote(step - 1) }}</p>
-        <div class="line-controls"><button aria-label="预演上一步" :disabled="step === 0" @click="advanceLine(-1)">←</button><span>{{ step === 0 ? '起始局面' : lineLabel(step - 1) }} <small>{{ step }} / {{ line.length }}</small></span><button aria-label="预演下一步" :disabled="step === line.length" @click="advanceLine(1)">→</button></div>
-      </div>
     </section>
     <p v-else-if="position && position.result !== 'ongoing'" class="terminal-note">本局已结束。{{ position.reason === 'checkmate' ? '将死。' : position.reason === 'stalemate' ? '困毙。' : position.reason === 'rule' ? '依据完整棋谱作出规则裁决。' : '' }}</p>
+    <div v-if="step !== null" class="line-preview">
+      <div class="line-heading"><span>参考变化预演</span><button @click="step = null">返回原局面</button></div>
+      <p>{{ step === 0 ? '这是一条参考变化，双方仍可能选择其他着法。' : lineNote(step - 1) }}</p>
+      <div class="line-controls"><button aria-label="预演上一步" :disabled="step === 0" @click="advanceLine(-1)">←</button><span>{{ step === 0 ? '起始局面' : lineLabel(step - 1) }} <small>{{ step }} / {{ line.length }}</small></span><button aria-label="预演下一步" :disabled="step === line.length" @click="advanceLine(1)">→</button></div>
+    </div>
     <button v-if="historyPly !== null" class="text-action" @click="returnToPosition">回到当前局面 →</button>
     <details class="move-history">
       <summary>着法记录<span>{{ moves.length }} 步</span></summary>
