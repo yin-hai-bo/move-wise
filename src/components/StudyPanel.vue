@@ -1,6 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { emitTo, listen } from "@tauri-apps/api/event";
 import ScoreHistory from "./ScoreHistory.vue";
+import { moveHistoryEvents, moveHistoryWindow } from "../moveHistory";
 import { scoreOutcome } from "../chess/scoreHistory";
 import { chineseMove } from "../chess/notation";
 import { describeMove, lastMoveContext, responseGuidance, scoreChange, scoreDropExplanation, scoreText, scoreView } from "../chess/commentary";
@@ -79,6 +82,57 @@ function moveLabel(index: number) {
   const before = props.positions.find(position => position.revision === index);
   return before ? chineseMove(before.fen, moves.value[index]) : "着法待载入";
 }
+const desktop = isTauri();
+const historyOpen = ref(false);
+const historyBusy = ref(false);
+const historyError = ref("");
+const moveHistory = computed(() => ({
+  gameId: props.snapshot?.game_id ?? null,
+  moves: moves.value.map((_, index) => moveLabel(index)),
+  selectedPly: historyPly.value,
+}));
+
+function publishHistory() {
+  return emitTo(moveHistoryWindow, moveHistoryEvents.update, moveHistory.value);
+}
+
+async function setHistoryOpen(visible: boolean) {
+  if (historyBusy.value || historyOpen.value === visible) return;
+  historyBusy.value = true;
+  historyError.value = "";
+  try {
+    if (visible) await publishHistory();
+    await invoke("set_move_history_visible", { visible });
+    historyOpen.value = visible;
+  } catch {
+    historyError.value = "着法记录窗口操作失败，请重试。";
+  } finally {
+    historyBusy.value = false;
+  }
+}
+
+if (desktop) {
+  watch([historyOpen, moveHistory], () => {
+    if (historyOpen.value) void publishHistory().catch(() => { historyError.value = "着法记录同步失败。"; });
+  });
+  const listeners = [
+    listen(moveHistoryEvents.ready, () => { void publishHistory().catch(() => {}); }),
+    listen(moveHistoryEvents.close, () => { void setHistoryOpen(false); }),
+    listen<{ gameId: number; ply: number }>(moveHistoryEvents.review, ({ payload }) => {
+      if (historyOpen.value && payload.gameId === props.snapshot?.game_id
+        && Number.isInteger(payload.ply) && payload.ply >= 0 && payload.ply <= moves.value.length) review(payload.ply);
+    }),
+  ];
+  const registered = Promise.allSettled(listeners);
+  onUnmounted(() => {
+    void registered.then(results => {
+      for (const result of results) {
+        if (result.status === "fulfilled") result.value();
+      }
+    });
+    void invoke("set_move_history_visible", { visible: false }).catch(() => {});
+  });
+}
 function lineLabel(index: number) { return position.value ? chineseMove(index === 0 ? position.value.fen : line.value[index - 1].fen, line.value[index].movement) : ""; }
 function lineNote(index: number) { return position.value ? describeMove(index === 0 ? position.value.fen : line.value[index - 1].fen, line.value[index].movement, line.value[index]).text : ""; }
 </script>
@@ -136,11 +190,12 @@ function lineNote(index: number) { return position.value ? describeMove(index ==
       <div class="line-controls"><button aria-label="预演上一步" :disabled="step === 0" @click="advanceLine(-1)">←</button><span>{{ step === 0 ? '起始局面' : lineLabel(step - 1) }} <small>{{ step }} / {{ line.length }}</small></span><button aria-label="预演下一步" :disabled="step === line.length" @click="advanceLine(1)">→</button></div>
     </div>
     <button v-if="historyPly !== null" class="text-action" @click="returnToPosition">回到当前局面 →</button>
-    <details class="move-history">
-      <summary>着法记录<span>{{ moves.length }} 步</span></summary>
-      <div v-if="moves.length" class="history-list"><button class="initial-position" @click="review(0)">初始局面</button><button v-for="(_, index) in moves" :key="index" :class="{ current: historyPly === index + 1 }" @click="review(index + 1)"><span>{{ Math.floor(index / 2) + 1 }}. {{ index % 2 === 0 ? '红方' : '黑方' }}</span><span>{{ moveLabel(index) }}</span></button></div>
-      <p v-else class="history-empty">走棋后将在这里记录双方着法。</p>
-    </details>
+    <Teleport defer to="#game-footer">
+      <span v-if="historyError" class="history-error" role="alert">{{ historyError }}</span>
+      <button class="history-toggle" type="button" :disabled="!desktop || historyBusy" :aria-expanded="historyOpen" @click="setHistoryOpen(!historyOpen)">
+        着法记录 <span>{{ moves.length }} 步</span>
+      </button>
+    </Teleport>
   </div>
 </template>
 <style scoped>
@@ -181,15 +236,10 @@ p.muted { color: #90a087; font-size: 13px; margin-top: 7px; }
 .line-controls button { width: 29px; height: 27px; border: 1px solid #82957544; border-radius: 3px; color: #dfc99d; }
 .line-controls > span { color: #d4d9c9; font-size: 12px; }
 .line-controls small { font-size: 9px; color: #91a087; margin-left: 8px; }
-.move-history { border-top: 1px solid #c3d1b51a; margin-top: 2px; padding-top: 15px; }
-.move-history summary { cursor: pointer; font-size: 11px; color: #a9b59f; }
-.move-history summary > span { float: right; color: #7e8e76; font-size: 10px; }
-.history-list { margin-top: 10px; max-height: 150px; overflow-y: auto; }
-.history-list button { display: flex; justify-content: space-between; width: 100%; padding: 9px 6px; font-size: 11px; color: #c1b38f; border-radius: 3px; }
-.history-list button > span:first-child { color: #8fa084; }
-.history-list button:hover, .history-list button.current { background: #cbb27c13; }
-.history-list button.initial-position { color: #8fa084; font-size: 10px; }
-.history-empty { font-size: 10px; color: #8fa084; }
+.history-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 3px 8px; border: 1px solid #b8a17155; border-radius: 3px; color: #dfc99d; font-size: 12px; line-height: 14px; }
+.history-toggle span { color: #a9b59f; font-size: 11px; }
+.history-toggle:hover:enabled, .history-toggle[aria-expanded="true"] { background: #d7bd8922; }
+.history-error { color: #e8aa92; font-size: 11px; }
 .error-message { padding: 10px 0; font-size: 11px; line-height: 1.8; color: #e8aa92; }
 .error-message button { margin-left: 8px; color: #dfc99d; text-decoration: underline; }
 .terminal-note { color: #cbb583; }

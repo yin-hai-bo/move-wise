@@ -252,7 +252,7 @@ async function makeMove(movement: string) {
       </aside>
     </div>
   </main>
-  <footer class="game-footer"></footer>
+  <footer id="game-footer" class="game-footer"></footer>
   <dialog ref="leaveDialog" class="modal" :class="{ 'game-exit-modal': hasMoves }" aria-labelledby="leave-game-title">
     <h2 id="leave-game-title">退出对弈？</h2>
     <div class="exit-actions">
@@ -265,8 +265,8 @@ async function makeMove(movement: string) {
 </template>
 
 <style scoped>
-.game-view { height: calc(var(--page-height) - 24px); padding: 22px 36px 16px; display: flex; }
-.game-footer { height: 24px; }
+.game-view { height: calc(var(--page-height) - 36px); padding: 22px 36px 16px; display: flex; }
+.game-footer { height: 36px; display: flex; justify-content: flex-end; align-items: flex-start; gap: 8px; padding-inline: 36px; }
 .game-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 38px; width: 100%; min-height: 0; max-width: 1120px; margin: 0px; }
 .board-area { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; justify-self: center; width: 100%; max-width: 540px; min-width: 0; min-height: 0; }
 .board-area > .playing-board { height: 100%; min-height: 0; }

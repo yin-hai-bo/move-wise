@@ -4,9 +4,40 @@ mod game;
 use engine::Difficulty;
 use game::{EngineReplies, GameService, GameSnapshot, PositionAnalysis, Side};
 use std::sync::{Arc, Mutex};
-use tauri::Manager;
+use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 struct GameState(Arc<Mutex<GameService>>);
+
+fn dock_move_history(main: &WebviewWindow, panel: &WebviewWindow, make_room: bool) -> tauri::Result<()> {
+    let mut position = main.outer_position()?;
+    let size = main.outer_size()?;
+    let scale = main.scale_factor()?;
+    let mut width = (300.0 * scale).round() as u32;
+    if let Some(monitor) = main.current_monitor()? {
+        let area = monitor.work_area();
+        let minimum_width = (140.0 * scale).round() as u32;
+        width = width.min(area.size.width.saturating_sub(size.width).max(minimum_width));
+        let x = (area.position.x + area.size.width as i32 - size.width as i32 - width as i32).max(area.position.x);
+        if make_room && position.x > x {
+            position.x = x;
+            main.set_position(position)?;
+        }
+    }
+    panel.set_position(PhysicalPosition::new(position.x + size.width as i32, position.y))?;
+    panel.set_size(PhysicalSize::new(width, size.height / 2))
+}
+
+#[tauri::command]
+fn set_move_history_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
+    let panel = app.get_webview_window("move-history").ok_or("着法记录窗口不可用。")?;
+    if !visible {
+        return panel.hide().map_err(|error| error.to_string());
+    }
+    let main = app.get_webview_window("main").ok_or("主窗口不可用。")?;
+    dock_move_history(&main, &panel, true)
+        .and_then(|()| panel.show())
+        .map_err(|error| error.to_string())
+}
 
 #[tauri::command]
 async fn game_engine_candidates(state: tauri::State<'_, GameState>, game_id: u64, revision: usize) -> Result<EngineReplies, String> {
@@ -131,11 +162,43 @@ pub fn run() {
                 engine = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/pikafish/pikafish.exe");
             }
             app.manage(GameState(Arc::new(Mutex::new(GameService::new(engine)))));
+            let main = app.get_webview_window("main").expect("main window");
+            let panel = WebviewWindowBuilder::new(app, "move-history", WebviewUrl::App("index.html".into()))
+                .title("着法记录")
+                .decorations(false)
+                .resizable(false)
+                .skip_taskbar(true)
+                .focused(false)
+                .visible(false)
+                .inner_size(300.0, 390.0);
+            #[cfg(target_os = "windows")]
+            let panel = panel.owner(&main)?;
+            let panel = panel.build()?;
+            let app_handle = app.handle().clone();
+            panel.on_window_event(move |event| {
+                if let WindowEvent::CloseRequested { api, .. } = event {
+                    api.prevent_close();
+                    let _ = app_handle.emit_to("main", "move-history-close", ());
+                }
+            });
+            let main_window = main.clone();
+            main.on_window_event(move |event| match event {
+                WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
+                    if panel.is_visible().unwrap_or(false) && !main_window.is_minimized().unwrap_or(false) =>
+                {
+                    let _ = dock_move_history(&main_window, &panel, false);
+                }
+                WindowEvent::Destroyed => {
+                    let _ = panel.destroy();
+                }
+                _ => {}
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             greet,
             is_debug_build,
+            set_move_history_visible,
             game_new,
             game_make_move,
             game_undo_move,
