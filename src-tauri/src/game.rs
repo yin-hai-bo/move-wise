@@ -2,14 +2,15 @@ use crate::engine::{self, Difficulty, Evaluation, Score, SearchControl};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
+    fs::{self, OpenOptions},
     io::{BufRead, BufReader, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
         Arc,
         mpsc::{self, Receiver},
     },
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -263,6 +264,40 @@ impl GameService {
         };
         self.current = Some(snapshot.clone());
         Ok(snapshot)
+    }
+
+    pub fn save_game(&self, directory: &Path) -> Result<(), String> {
+        let game = self
+            .current
+            .as_ref()
+            .filter(|game| !game.moves.is_empty())
+            .ok_or("没有可保存的着法。")?;
+        let data = serde_json::to_vec_pretty(&serde_json::json!({
+            "version": 1,
+            "difficulty": self.difficulty,
+            "game": game,
+        }))
+        .map_err(|error| error.to_string())?;
+        fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        let timestamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|error| error.to_string())?
+            .as_nanos();
+        let name = format!("game-{timestamp}-{}-{}", std::process::id(), game.game_id);
+        let temporary = directory.join(format!("{name}.tmp"));
+        let destination = directory.join(format!("{name}.json"));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .map_err(|error| error.to_string())?;
+        let written = file.write_all(&data).and_then(|()| file.sync_all());
+        drop(file);
+        let saved = written.and_then(|()| fs::rename(&temporary, destination));
+        if saved.is_err() {
+            let _ = fs::remove_file(temporary);
+        }
+        saved.map_err(|error| error.to_string())
     }
 
     pub fn make_move(&mut self, game_id: u64, revision: usize, movement: String) -> Result<GameSnapshot, String> {
@@ -570,6 +605,30 @@ mod tests {
     #[cfg(windows)]
     fn service() -> GameService {
         GameService::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/pikafish/pikafish.exe"))
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn save_requires_moves_and_records_the_current_game() {
+        let directory = std::env::temp_dir().join(format!("move-wise-save-test-{}-{}", std::process::id(), fastrand::u64(..)));
+        let mut service = service();
+        let start = service.new_game(Side::Red, Difficulty::Intermediate).unwrap();
+        assert!(service.save_game(&directory).is_err());
+        assert!(!directory.exists());
+
+        let played = service.make_move(start.game_id, 0, "b0a2".into()).unwrap();
+        service.save_game(&directory).unwrap();
+        let files: Vec<_> = fs::read_dir(&directory).unwrap().map(|entry| entry.unwrap().path()).collect();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].extension().and_then(|extension| extension.to_str()), Some("json"));
+        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&files[0]).unwrap()).unwrap();
+        assert_eq!(saved["version"], 1);
+        assert_eq!(saved["difficulty"], "进阶");
+        assert_eq!(saved["game"]["moves"], serde_json::json!(["b0a2"]));
+        assert_eq!(saved["game"]["fen"], played.position.fen);
+        assert!(service.save_game(&files[0]).is_err());
+        fs::remove_file(&files[0]).unwrap();
+        fs::remove_dir(directory).unwrap();
     }
 
     #[cfg(windows)]

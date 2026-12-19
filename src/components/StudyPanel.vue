@@ -136,7 +136,16 @@ function lineNote(index: number) { return position.value ? describeMove(index ==
 
 <template>
   <div class="study-content">
-    <div class="game-meta"><span class="turn-dot" /><span>{{ statusText }}</span><span class="game-setting">你执{{ options.side === 'red' ? '红' : '黑' }} · {{ options.difficulty }}</span><button class="undo-move" :disabled="busy || !snapshot?.revision" title="撤回最近一着，可连续悔棋至开局" @click="emit('undo')">悔棋</button></div>
+    <div class="game-meta">
+      <span class="turn-dot" /><span>{{ statusText }}</span>
+      <span class="game-setting">你执{{ options.side === 'red' ? '红' : '黑' }} · {{ options.difficulty }}</span>
+      <button class="undo-move" :disabled="busy || !snapshot?.revision" title="撤回最近一着，可连续悔棋至开局" @click="emit('undo')">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 2.5 2.5 6 6 9.5M2.5 6h7a3.5 3.5 0 0 1 0 7H7" />
+        </svg>
+        悔棋
+      </button>
+    </div>
     <div v-if="error" class="error-message" role="alert">{{ error }}<button v-if="!busy && (!snapshot || snapshot.result === 'ongoing' && snapshot.turn !== options.side)" @click="emit('retry')">重试</button></div>
     <Teleport defer to="#board-evaluation">
     <section class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
@@ -191,6 +200,9 @@ function lineNote(index: number) { return position.value ? describeMove(index ==
     <Teleport defer to="#game-footer">
       <span v-if="historyError" class="history-error" role="alert">{{ historyError }}</span>
       <button class="history-toggle" type="button" :disabled="!desktop || historyBusy" :aria-expanded="historyOpen" @click="setHistoryOpen(!historyOpen)">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4.5 2.5h8v11h-8zM3 5h2.5M3 8h2.5M3 11h2.5M7.5 5.5H10M7.5 8.5H10" />
+        </svg>
         着法记录 <span>{{ moves.length }} 步</span>
       </button>
     </Teleport>
@@ -203,7 +215,7 @@ button:disabled { cursor: default; opacity: .4; }
 .game-meta { display: flex; align-items: center; gap: 7px; color: #c9d0bf; font-size: 11px; }
 .turn-dot { width: 5px; height: 5px; border-radius: 50%; background: #d5b77d; }
 .game-setting { margin-left: auto; color: #919f8b; font-size: 10px; }
-.undo-move { flex-shrink: 0; padding: 3px 6px; border: 1px solid #b8a17155; border-radius: 3px; color: #dfc99d; font-size: 11px; }
+.undo-move { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 3px 6px; border: 1px solid #b8a17155; border-radius: 3px; color: #dfc99d; font-size: 11px; }
 .evaluation { height: 206px; padding: 12px 0 6px; display: flex; flex-direction: column; }
 .evaluation-heading { display: flex; flex: 0 0 46px; align-items: center; justify-content: space-between; }
 .eyebrow { display: inline-block; margin: 0; color: #91a087; font-size: 11px; font-weight: 400; letter-spacing: 1px; }

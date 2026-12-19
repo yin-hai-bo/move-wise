@@ -112,6 +112,15 @@ async fn game_engine_move(state: tauri::State<'_, GameState>, game_id: u64, revi
 }
 
 #[tauri::command]
+async fn game_save(app: tauri::AppHandle, state: tauri::State<'_, GameState>) -> Result<(), String> {
+    let directory = app.path().app_data_dir().map_err(|error| error.to_string())?.join("saves");
+    let service = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || service.lock().map_err(|_| "棋局状态不可用。")?.save_game(&directory))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 async fn game_end(state: tauri::State<'_, GameState>, game_id: u64) -> Result<(), String> {
     let service = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
@@ -183,6 +192,10 @@ pub fn run() {
             });
             let main_window = main.clone();
             main.on_window_event(move |event| match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    let _ = main_window.emit_to("main", "app-close-requested", ());
+                }
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
                     if panel.is_visible().unwrap_or(false) && !main_window.is_minimized().unwrap_or(false) =>
                 {
@@ -206,6 +219,7 @@ pub fn run() {
             game_engine_candidates,
             game_choose_engine_move,
             game_analyze,
+            game_save,
             game_end
         ])
         .build(tauri::generate_context!())

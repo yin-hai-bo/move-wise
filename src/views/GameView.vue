@@ -13,6 +13,7 @@ const leaveDialog = ref<HTMLDialogElement>();
 const showSaveNotice = ref(false);
 const snapshot = ref<GameSnapshot | null>(null);
 const hasMoves = computed(() => Boolean(snapshot.value?.moves.length));
+defineExpose({ hasMoves });
 const positions = ref<GameSnapshot[]>([]);
 const analyses = ref<PositionAnalysis[]>([]);
 const candidates = ref<EngineReplies | null>(null);
@@ -246,7 +247,12 @@ async function makeMove(movement: string) {
       <aside class="study-panel" aria-label="棋局与学习信息">
         <StudyPanel :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame">
           <template #score-action>
-            <button class="return-home" @click="confirmLeave">退出对弈</button>
+            <button class="return-home" @click="confirmLeave">
+              <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M6 2.5H3v11h3M6 8h7.5m-3-3 3 3-3 3" />
+              </svg>
+              退出对弈
+            </button>
           </template>
         </StudyPanel>
       </aside>
@@ -273,7 +279,7 @@ async function makeMove(movement: string) {
 .board-preview-label { position: absolute; left: 0; right: 0; top: -26px; display: flex; justify-content: space-between; font-size: 10px; color: #d5bd92; }
 .board-preview-label span { color: #93a18b; }
 .study-panel { display: flex; flex-direction: column; min-height: 0; }
-.return-home { display: block; padding: 2px 8px; border: 1px solid #b8a17155; border-radius: 3px; background: transparent; color: #dfc99d; font-size: 12px; line-height: 14px; }
+.return-home { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid #b8a17155; border-radius: 3px; background: transparent; color: #dfc99d; font-size: 12px; line-height: 14px; white-space: nowrap; }
 .return-home:hover { background: #d7bd8914; }
 .game-exit-modal { width: min(520px, calc(100% - 36px)); }
 .game-exit-modal .exit-actions button { white-space: nowrap; }
