@@ -36,11 +36,10 @@ watch(() => props.snapshot?.revision, async () => {
           <circle v-if="point.revision === revision" :cx="x(index)" cy="82" r="2" class="selection" />
           <text v-if="index === 0 || point.revision % 10 === 0 || index === history.points.length - 1" :x="x(index)" y="96" class="step-label">{{ point.revision }}</text>
         </g>
-        <text v-if="!history.points.length" :x="width / 2" y="70" class="empty-label">走棋后显示历史优势变化</text>
       </svg>
     </div>
   </div>
-  <div class="chart-caption"><span class="positive-key">红 · 己方占优</span><span>每柱一步 · 己方视角</span><span class="negative-key">绿 · 对方占优</span></div>
+  <div class="chart-caption"><span class="positive-key">红 · 己方占优</span><div><slot name="action" /></div><span class="negative-key">绿 · 对方占优</span></div>
 </template>
 
 <style scoped>
@@ -58,10 +57,10 @@ svg { display: block; min-width: 100%; height: 100px; overflow: visible; }
 .current rect { stroke: #eee4c9; stroke-width: 1; }
 .neutral { stroke: #d4c49d; stroke-width: 2; }
 .pending { stroke: #687562; stroke-dasharray: 2 2; }
-.outcome, .step-label, .empty-label { fill: #98a58e; text-anchor: middle; font: 10px "Segoe UI", "Microsoft YaHei", sans-serif; }
+.outcome, .step-label { fill: #98a58e; text-anchor: middle; font: 10px "Segoe UI", "Microsoft YaHei", sans-serif; }
 .outcome { fill: #d9c292; }
 .selection { fill: #d9c292; }
-.chart-caption { display: flex; flex-shrink: 0; justify-content: space-between; gap: 5px; margin-top: 2px; color: #82917b; font-size: 10px; line-height: 14px; }
+.chart-caption { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; flex-shrink: 0; gap: 5px; margin-top: 2px; color: #82917b; font-size: 10px; line-height: 14px; }
 .positive-key { color: #ca7068; }
-.negative-key { color: #70a882; }
+.negative-key { justify-self: end; color: #70a882; }
 </style>

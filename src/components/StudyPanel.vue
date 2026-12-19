@@ -90,7 +90,9 @@ function lineNote(index: number) { return position.value ? describeMove(index ==
     <Teleport defer to="#board-evaluation">
     <section class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
       <div class="evaluation-heading"><div><span class="eyebrow">局势评分</span><h2>{{ analysisBusy && !analysis ? '正在分析…' : evaluation.label }}</h2></div><span class="score">{{ scoreOutcome(analysis) ?? evaluation.text }}</span></div>
-      <ScoreHistory :snapshot="snapshot" :analyses="analyses" :revision="revision" />
+      <ScoreHistory :snapshot="snapshot" :analyses="analyses" :revision="revision">
+        <template #action><slot name="score-action" /></template>
+      </ScoreHistory>
     </section>
     </Teleport>
 
@@ -147,7 +149,7 @@ button:disabled { cursor: default; opacity: .4; }
 .turn-dot { width: 5px; height: 5px; border-radius: 50%; background: #d5b77d; }
 .game-setting { margin-left: auto; color: #919f8b; font-size: 10px; }
 .undo-move { flex-shrink: 0; padding: 3px 6px; border: 1px solid #b8a17155; border-radius: 3px; color: #dfc99d; font-size: 11px; }
-.evaluation { height: 206px; padding: 12px 0; display: flex; flex-direction: column; }
+.evaluation { height: 206px; padding: 12px 0 6px; display: flex; flex-direction: column; }
 .evaluation-heading { display: flex; flex: 0 0 46px; align-items: center; justify-content: space-between; }
 .eyebrow { display: inline-block; margin: 0; color: #91a087; font-size: 11px; font-weight: 400; letter-spacing: 1px; }
 h2 { font-size: 17px; font-weight: 500; color: #e3e6dc; margin: 9px 0 0; }
@@ -197,6 +199,7 @@ p.muted { color: #90a087; font-size: 13px; margin-top: 7px; }
 .reply-options { margin-top: 12px; }
 .reply-option { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 8px; width: 100%; padding: 12px; margin-top: 8px; text-align: left; border: 1px solid #b6c5a52b; border-radius: 4px; }
 .reply-option:hover { background: #cbb27c0d; border-color: #cbb27c66; }
+.reply-option:active:not(:disabled) { transform: none; }
 .reply-option.previewing { border-color: #cbb27c; background: #cbb27c12; }
 .reply-option strong { color: #ded3b5; font-size: 15px; font-weight: 500; }
 .reply-option small { display: block; margin-top: 5px; color: #8e9f83; font-size: 10px; }

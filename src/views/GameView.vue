@@ -8,8 +8,11 @@ import { playDeniedSound } from "../audio/feedback";
 import type { BoardPreview, EngineReplies, GameOptions, GameSnapshot, PositionAnalysis } from "../types/game";
 
 const props = defineProps<{ options: GameOptions }>();
-defineEmits<{ back: [] }>();
+const emit = defineEmits<{ back: [] }>();
+const leaveDialog = ref<HTMLDialogElement>();
+const showSaveNotice = ref(false);
 const snapshot = ref<GameSnapshot | null>(null);
+const hasMoves = computed(() => Boolean(snapshot.value?.moves.length));
 const positions = ref<GameSnapshot[]>([]);
 const analyses = ref<PositionAnalysis[]>([]);
 const candidates = ref<EngineReplies | null>(null);
@@ -31,6 +34,11 @@ const turnText = computed(() => {
   }
   return `${snapshot.value.turn === "red" ? "红方" : "黑方"}行棋${snapshot.value.in_check ? " · 将军" : ""}`;
 });
+
+function confirmLeave() {
+  showSaveNotice.value = false;
+  leaveDialog.value?.showModal();
+}
 
 function acceptSnapshot(state: GameSnapshot) {
   candidates.value = null;
@@ -236,22 +244,44 @@ async function makeMove(movement: string) {
       </section>
 
       <aside class="study-panel" aria-label="棋局与学习信息">
-        <StudyPanel :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame" />
+        <StudyPanel :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame">
+          <template #score-action>
+            <button class="return-home" @click="confirmLeave">退出对弈</button>
+          </template>
+        </StudyPanel>
       </aside>
     </div>
   </main>
   <footer class="game-footer"></footer>
+  <dialog ref="leaveDialog" class="modal" :class="{ 'game-exit-modal': hasMoves }" aria-labelledby="leave-game-title">
+    <h2 id="leave-game-title">退出对弈？</h2>
+    <div class="exit-actions">
+      <button class="modal-secondary" @click="emit('back')">{{ hasMoves ? '退出对弈不保存' : '退出对局并返回首页' }}</button>
+      <button v-if="hasMoves" class="modal-secondary" @click="showSaveNotice = true">保存并返回首页</button>
+      <button class="modal-primary" autofocus @click="leaveDialog?.close()">继续对弈</button>
+    </div>
+    <p v-if="hasMoves && showSaveNotice" class="development-note" role="status">暂不支持保存棋局，当前对局仍保留。</p>
+  </dialog>
 </template>
 
 <style scoped>
 .game-view { height: calc(var(--page-height) - 24px); padding: 22px 36px 16px; display: flex; }
 .game-footer { height: 24px; }
 .game-layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 38px; width: 100%; min-height: 0; max-width: 1120px; margin: 0px; }
-.board-area { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-self: center; width: 100%; max-width: 540px; min-width: 0; min-height: 0; }
+.board-area { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; justify-self: center; width: 100%; max-width: 540px; min-width: 0; min-height: 0; }
 .board-area > .playing-board { height: 100%; min-height: 0; }
 .board-preview-label { position: absolute; left: 0; right: 0; top: -26px; display: flex; justify-content: space-between; font-size: 10px; color: #d5bd92; }
 .board-preview-label span { color: #93a18b; }
 .study-panel { display: flex; flex-direction: column; min-height: 0; }
+.return-home { display: block; padding: 2px 8px; border: 1px solid #b8a17155; border-radius: 3px; background: transparent; color: #dfc99d; font-size: 12px; line-height: 14px; }
+.return-home:hover { background: #d7bd8914; }
+.game-exit-modal { width: min(520px, calc(100% - 36px)); }
+.game-exit-modal .exit-actions button { white-space: nowrap; }
+@media (max-width: 480px) {
+  .game-exit-modal { padding-inline: 16px; }
+  .game-exit-modal .exit-actions { gap: 6px; }
+  .game-exit-modal .exit-actions button { padding-inline: 6px; }
+}
 @media (max-width: 900px) { .game-view { padding: 20px 24px 16px; } .game-layout { grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; } }
 @media (max-width: 620px) { .game-view { height: auto; padding: 18px; } .game-layout { grid-template-columns: 1fr; gap: 25px; } .board-area { grid-template-rows: auto auto; } .board-area > .playing-board { height: auto; } }
 </style>
