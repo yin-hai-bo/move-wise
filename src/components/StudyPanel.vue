@@ -104,6 +104,7 @@ async function setHistoryOpen(visible: boolean) {
     if (visible) await publishHistory();
     await invoke("set_move_history_visible", { visible });
     historyOpen.value = visible;
+    if (!visible) returnToPosition();
   } catch {
     historyError.value = "着法记录窗口操作失败，请重试。";
   } finally {
