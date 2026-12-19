@@ -109,6 +109,16 @@ export function scoreDropExplanation(before: PositionAnalysis | undefined, after
   return [issue, `${variation.join(' → ')}。`, consequence, comparison].filter(Boolean).join(" ");
 }
 
+export function opponentMoveForecast(analysis: PositionAnalysis | undefined) {
+  if (!analysis?.line.length || analysis.revision === 0 || analysis.turn !== analysis.player_side || analysis.result !== "ongoing") return null;
+  const variation = analysis.line.map((step, index) => {
+    const before = index === 0 ? analysis.fen : analysis.line[index - 1].fen;
+    return `${index % 2 === 0 ? '你' : '对手'}${chineseMove(before, step.movement)}`;
+  });
+  const first = analysis.line[0];
+  return `引擎给出的一条参考变化是 ${variation.join(' → ')}。在这条变化的第一步，${describeMove(analysis.fen, first.movement, first).text}`;
+}
+
 export function responseGuidance(analysis: PositionAnalysis | undefined) {
   if (!analysis?.line.length) return { hint: "", forecast: "" };
   const first = analysis.line[0];

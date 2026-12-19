@@ -6,7 +6,7 @@ import ScoreHistory from "./ScoreHistory.vue";
 import { moveHistoryEvents, moveHistoryWindow } from "../moveHistory";
 import { scoreOutcome } from "../chess/scoreHistory";
 import { chineseMove } from "../chess/notation";
-import { describeMove, lastMoveContext, responseGuidance, scoreChange, scoreDropExplanation, scoreText, scoreView } from "../chess/commentary";
+import { describeMove, lastMoveContext, opponentMoveForecast, responseGuidance, scoreChange, scoreDropExplanation, scoreText, scoreView } from "../chess/commentary";
 import type { BoardPreview, EngineReplies, GameOptions, GameSnapshot, PositionAnalysis } from "../types/game";
 
 const props = defineProps<{ options: GameOptions; snapshot: GameSnapshot | null; positions: GameSnapshot[]; analyses: PositionAnalysis[]; candidates: EngineReplies | null; analysisBusy: boolean; analysisError: string; busy: boolean; error: string; status: string }>();
@@ -33,11 +33,7 @@ const canAdoptRecommendation = computed(() => !props.busy && historyPly.value ==
 const previousAnalysis = computed(() => props.analyses.find(before => before.revision === revision.value - 1));
 const delta = computed(() => scoreChange(previousAnalysis.value, analysis.value));
 const dropExplanation = computed(() => scoreDropExplanation(previousAnalysis.value, analysis.value));
-const continuation = computed(() => {
-  if (!playerTurn.value || line.value.length < 2) return null;
-  const reply = line.value[1];
-  return `在引擎的参考应对下，对手可能继续${chineseMove(line.value[0].fen, reply.movement)}。这取决于你的应对，并非必然着法。`;
-});
+const opponentForecast = computed(() => opponentMoveForecast(analysis.value));
 const preview = computed<BoardPreview | null>(() => {
   const base = position.value;
   if (!base) return null;
@@ -166,10 +162,11 @@ function lineNote(index: number) { return position.value ? describeMove(index ==
     <section v-if="!waitingForFirstMove" class="explanation">
       <span class="eyebrow">{{ historyPly !== null ? '历史着法解读' : !context ? '开局思路' : playerTurn ? '对手这一步' : '你的这一步' }}</span>
       <div class="move-heading"><h2>{{ context?.label ?? '静候第一步' }}</h2></div>
+      <p v-if="playerTurn && context" class="muted">{{ context.text }}</p>
       <p v-if="delta" class="muted">{{ delta }}（短时搜索估计）。</p>
       <p v-if="dropExplanation" class="muted">{{ dropExplanation }}</p>
-      <button v-if="dropExplanation && step === null" class="text-action" @click="startLine">预演参考变化 <span aria-hidden="true">→</span></button>
-      <p v-if="continuation && position?.result === 'ongoing'" class="muted">{{ continuation }}</p>
+      <p v-if="opponentForecast" class="muted">{{ opponentForecast }}</p>
+      <button v-if="(dropExplanation || opponentForecast) && step === null" class="text-action" @click="startLine">预演参考变化 <span aria-hidden="true">→</span></button>
     </section>
     <section v-if="!waitingForFirstMove && !showReplyChoices && position?.result === 'ongoing'" class="response-section">
       <span class="eyebrow">{{ playerTurn ? '如何应对' : '对手可能的应对' }}</span>
@@ -180,8 +177,8 @@ function lineNote(index: number) { return position.value ? describeMove(index ==
           <span><strong>{{ lineLabel(0) }}</strong><small>皮卡鱼推荐 · 深度 {{ analysis?.depth }}</small></span><span v-if="analysis?.score" class="reply-score">{{ scoreOutcome(analysis) ?? scoreText(analysis.score) }}</span>
         </button>
         <div v-else class="recommendation-heading"><button class="recommended-move" :disabled="step !== null" @click="annotation = annotation === 'response' ? null : 'response'">{{ lineLabel(0) }} <span aria-hidden="true">↗</span></button><span>皮卡鱼推荐</span></div>
-        <p class="muted">{{ guidance.forecast }}</p>
-        <button v-if="step === null" class="text-action" @click="startLine">预演后续 {{ line.length }} 步 <span aria-hidden="true">→</span></button>
+        <p v-if="!opponentForecast" class="muted">{{ guidance.forecast }}</p>
+        <button v-if="!opponentForecast && step === null" class="text-action" @click="startLine">预演后续 {{ line.length }} 步 <span aria-hidden="true">→</span></button>
       </div>
     </section>
     <p v-else-if="position && position.result !== 'ongoing'" class="terminal-note">本局已结束。{{ position.reason === 'checkmate' ? '将死。' : position.reason === 'stalemate' ? '困毙。' : position.reason === 'rule' ? '依据完整棋谱作出规则裁决。' : '' }}</p>

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { describeMove, lastMoveContext, responseGuidance, scoreChange, scoreDropExplanation, scoreView } from "../src/chess/commentary.ts";
+import { describeMove, lastMoveContext, opponentMoveForecast, responseGuidance, scoreChange, scoreDropExplanation, scoreView } from "../src/chess/commentary.ts";
 import { START_FEN } from "../src/chess/board.ts";
 
 const afterCannon = "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C2C4/9/RNBAKABNR b - - 1 1";
@@ -74,4 +74,18 @@ test("guidance converts PV moves using their own preceding positions and marks f
   assert.equal(responseGuidance(analysis()).forecast, "");
   const context = lastMoveContext(analysis({ revision: 1, fen: afterCannon, moves: ["h2e2"], turn: "black" }), state);
   assert.equal(context.label, "炮二平五");
+});
+
+test("opponent moves get a forecast regardless of the evaluation", () => {
+  const state = analysis({ revision: 1, turn: "black", player_side: "black", fen: afterCannon, line: [
+    { movement: "h9g7", fen: afterKnight, in_check: false, result: "ongoing" },
+    { movement: "a3a4", in_check: false, result: "ongoing" },
+  ] });
+  for (const value of [-150, 0, 150]) {
+    const forecast = opponentMoveForecast({ ...state, score: { kind: "cp", value } });
+    assert.match(forecast, /你马8进7 → 对手兵九进一/);
+    assert.match(forecast, /黑马离开底线/);
+  }
+  assert.equal(opponentMoveForecast({ ...state, player_side: "red" }), null);
+  assert.equal(opponentMoveForecast({ ...state, line: [] }), null);
 });
