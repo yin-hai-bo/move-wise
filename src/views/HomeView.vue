@@ -3,15 +3,15 @@ import { computed, nextTick, ref } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import appIcon from "../../src-tauri/icons/128x128.png";
-import type { Difficulty, GameOptions, Side } from "../types/game";
-
+import { difficultyLevels, type Difficulty, type GameOptions, type Side } from "../types/game";
+import SaveLibrary from "../components/SaveLibrary.vue";
+const library = ref<InstanceType<typeof SaveLibrary>>();
 const emit = defineEmits<{ startGame: [options: GameOptions]; requestExit: [] }>();
 
 const dialog = ref<HTMLDialogElement>();
 const panel = ref<"new" | "load" | "about">("new");
 const side = ref<Side>("red");
 const difficulty = ref<Difficulty>("入门");
-const difficultyLevels: Difficulty[] = ["入门", "进阶", "挑战"];
 const difficultyIndex = computed({
   get: () => difficultyLevels.indexOf(difficulty.value),
   set: (value: number) => { difficulty.value = difficultyLevels[value]; },
@@ -98,8 +98,8 @@ async function openGitHub(event: MouseEvent) {
         </div>
       </div>
     </section>
-    <dialog ref="dialog" class="modal" aria-labelledby="panel-title">
-      <button class="close-dialog" aria-label="关闭弹窗" @click="dialog?.close()">×</button>
+    <dialog ref="dialog" @cancel="library?.busy && $event.preventDefault()" class="modal" aria-labelledby="panel-title">
+      <button class="close-dialog" :disabled="library?.busy" aria-label="关闭弹窗" @click="dialog?.close()">×</button>
       <template v-if="panel === 'new'">
         <p class="eyebrow">A NEW PERSPECTIVE</p><h2 id="panel-title">开启一局新的思考</h2><p class="modal-description">选择你的执棋方与陪练难度。</p>
         <fieldset><legend>执棋方</legend><div class="choices"><label v-for="option in [{ value: 'red', label: '执红 · 先手' }, { value: 'black', label: '执黑 · 后手' }]" :key="option.value" :class="{ selected: side === option.value }"><input v-model="side" type="radio" name="side" :value="option.value" />{{ option.label }}<span class="side-piece" :class="`side-piece-${option.value}`" aria-hidden="true">{{ option.value === 'red' ? '帅' : '将' }}</span></label></div></fieldset>
@@ -114,7 +114,7 @@ async function openGitHub(event: MouseEvent) {
         <p class="development-note">当前支持己方走棋，自动应手与分析功能尚未开放。</p><button class="modal-primary start-game" @click="startGame">开始对弈 →</button>
       </template>
       <template v-else-if="panel === 'load'">
-        <p class="eyebrow">CONTINUE YOUR JOURNEY</p><h2 id="panel-title">回到你的棋局</h2><div class="empty-state"><span>棋</span><h3>让每一局思考，都有迹可循</h3><p>存档功能将在对局功能接入后开放。<br />届时可在这里继续对局、回看与复盘。</p></div>
+        <SaveLibrary ref="library" @load="emit('startGame', $event)" />
       </template>
       <template v-else-if="panel === 'about'">
         <div class="about-heading">

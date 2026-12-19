@@ -13,7 +13,7 @@ const gameView = ref<InstanceType<typeof GameView>>();
 const exitDialog = ref<InstanceType<typeof ExitDialog>>();
 
 function requestExit() {
-  gameView.value?.cancelLinePreview();
+  if (gameView.value) return gameView.value.exit();
   exitDialog.value?.show();
 }
 
@@ -27,5 +27,5 @@ if (isTauri()) {
   <WindowTitleBar @request-close="requestExit" />
   <GameView v-if="game" ref="gameView" :options="game" @back="game = null" />
   <HomeView v-else @start-game="game = $event" @request-exit="requestExit" />
-  <ExitDialog ref="exitDialog" :has-moves="gameView?.hasMoves ?? false" />
+  <ExitDialog ref="exitDialog" />
 </template>

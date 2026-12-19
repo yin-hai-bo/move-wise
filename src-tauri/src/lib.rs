@@ -1,5 +1,7 @@
 mod engine;
 mod game;
+mod pgn;
+mod saves;
 
 use engine::Difficulty;
 use game::{EngineReplies, GameService, GameSnapshot, PositionAnalysis, Side};
@@ -127,12 +129,64 @@ async fn game_engine_move(state: tauri::State<'_, GameState>, game_id: u64, revi
 }
 
 #[tauri::command]
-async fn game_save(app: tauri::AppHandle, state: tauri::State<'_, GameState>) -> Result<(), String> {
-    let directory = app.path().app_data_dir().map_err(|error| error.to_string())?.join("saves");
+async fn game_save(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, GameState>,
+    game_id: u64,
+    name: Option<String>,
+) -> Result<game::SaveStatus, String> {
+    let dir = if name.is_some() {
+        saves::directory(&app)?
+    } else {
+        Default::default()
+    };
     let service = Arc::clone(&state.0);
-    tauri::async_runtime::spawn_blocking(move || service.lock().map_err(|_| "棋局状态不可用。")?.save_game(&directory))
+    tauri::async_runtime::spawn_blocking(move || service.lock().map_err(|_| "棋局状态不可用。")?.save_game(&dir, game_id, name))
         .await
-        .map_err(|error| error.to_string())?
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn game_status(state: tauri::State<'_, GameState>) -> Result<game::SaveStatus, String> {
+    Ok(state.0.lock().map_err(|_| "棋局状态不可用。")?.status())
+}
+
+#[tauri::command]
+async fn game_load(app: tauri::AppHandle, state: tauri::State<'_, GameState>, file: Option<String>) -> Result<Option<game::Loaded>, String> {
+    let path = if let Some(file) = file {
+        if std::path::Path::new(&file).file_name() != Some(file.as_ref()) {
+            return Err("无效文件名".into());
+        }
+        saves::directory(&app)?.join(file)
+    } else {
+        let Some(selected) = rfd::AsyncFileDialog::new().add_filter("中国象棋棋谱", &["pgn"]).pick_file().await else {
+            return Ok(None);
+        };
+        selected.path().to_owned()
+    };
+    let service = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || service.lock().map_err(|_| "棋局状态不可用。")?.load(path).map(Some))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn game_continue_from(
+    state: tauri::State<'_, GameState>,
+    game_id: u64,
+    ply: usize,
+    side: Side,
+    difficulty: Difficulty,
+) -> Result<game::Loaded, String> {
+    let service = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        service
+            .lock()
+            .map_err(|_| "棋局状态不可用。")?
+            .branch(game_id, ply, side, difficulty)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -244,6 +298,11 @@ pub fn run() {
             game_choose_engine_move,
             game_analyze,
             game_save,
+            game_status,
+            game_load,
+            game_continue_from,
+            saves::game_list_saves,
+            saves::select_directory,
             game_end
         ])
         .build(tauri::generate_context!())

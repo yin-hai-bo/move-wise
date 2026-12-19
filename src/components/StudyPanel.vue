@@ -10,7 +10,7 @@ import { chineseMove } from "../chess/notation";
 import { hasOpponentMoveVariation, lastMoveContext, responseGuidance, scoreChange, scoreDropExplanation, scoreText, scoreView } from "../chess/commentary";
 import type { BoardPreview, EngineReplies, GameOptions, GameSnapshot, PositionAnalysis } from "../types/game";
 
-const props = defineProps<{ options: GameOptions; snapshot: GameSnapshot | null; positions: GameSnapshot[]; analyses: PositionAnalysis[]; candidates: EngineReplies | null; analysisBusy: boolean; analysisError: string; busy: boolean; error: string; status: string }>();
+const props = defineProps<{ review: boolean; options: GameOptions; snapshot: GameSnapshot | null; positions: GameSnapshot[]; analyses: PositionAnalysis[]; candidates: EngineReplies | null; analysisBusy: boolean; analysisError: string; busy: boolean; error: string; status: string }>();
 const emit = defineEmits<{ preview: [position: BoardPreview | null]; analyze: [revision: number]; chooseReply: [movement: string]; makeMove: [movement: string]; undo: []; retry: [] }>();
 const revealed = ref(false);
 const annotation = ref<"response" | null>(null);
@@ -19,7 +19,7 @@ const historyPly = ref<number | null>(null);
 const hoveredReply = ref<string | null>(null);
 const replyChoices = computed(() => props.candidates?.game_id === props.snapshot?.game_id && props.candidates?.revision === props.snapshot?.revision ? props.candidates?.choices ?? [] : []);
 const previewedReply = computed(() => replyChoices.value.find(choice => choice.movement === hoveredReply.value));
-const showReplyChoices = computed(() => historyPly.value === null && props.snapshot?.result === "ongoing" && props.snapshot.turn !== props.options.side);
+const showReplyChoices = computed(() => !props.review && historyPly.value === null && props.snapshot?.result === "ongoing" && props.snapshot.turn !== props.options.side);
 const revision = computed(() => historyPly.value ?? props.snapshot?.revision ?? 0);
 const waitingForFirstMove = computed(() => props.options.side === "red" && revision.value === 0);
 const position = computed(() => props.positions.find(position => position.revision === revision.value) ?? props.snapshot);
@@ -30,7 +30,7 @@ const context = computed(() => position.value ? lastMoveContext(position.value, 
 const moves = computed(() => props.snapshot?.moves ?? []);
 const line = computed(() => analysis.value?.line ?? []);
 const playerTurn = computed(() => position.value?.turn === props.options.side);
-const canAdoptRecommendation = computed(() => !props.busy && historyPly.value === null && props.snapshot?.result === "ongoing" && props.snapshot.turn === props.options.side && analysis.value?.revision === props.snapshot.revision && props.snapshot.legal_moves.includes(line.value[0]?.movement ?? ""));
+const canAdoptRecommendation = computed(() => !props.review && !props.busy && historyPly.value === null && props.snapshot?.result === "ongoing" && props.snapshot.turn === props.options.side && analysis.value?.revision === props.snapshot.revision && props.snapshot.legal_moves.includes(line.value[0]?.movement ?? ""));
 const previousAnalysis = computed(() => props.analyses.find(before => before.revision === revision.value - 1));
 const delta = computed(() => scoreChange(previousAnalysis.value, analysis.value));
 const dropExplanation = computed(() => scoreDropExplanation(previousAnalysis.value, analysis.value));
@@ -64,7 +64,7 @@ function returnToPosition() { step.value = null; historyPly.value = null; annota
 function cancelLinePreview() {
   if (step.value !== null) returnToPosition();
 }
-defineExpose({ cancelLinePreview });
+defineExpose({ cancelLinePreview, historyPly });
 
 function handleOutsidePreview(event: Event) {
   if (step.value === null) return;
@@ -192,15 +192,15 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
   <div class="study-content">
     <div class="game-meta">
       <span class="turn-dot" /><span>{{ statusText }}</span>
-      <span class="game-setting">你执{{ options.side === 'red' ? '红' : '黑' }} · {{ options.difficulty }}</span>
-      <button class="undo-move" :disabled="busy || !snapshot?.revision" title="撤回最近一着，可连续悔棋至开局" @click="emit('undo')">
+      <span v-if="props.review" class="game-setting">棋谱复盘</span><span v-else class="game-setting">你执{{ options.side === 'red' ? '红' : '黑' }} · {{ options.difficulty }}</span>
+      <button v-if="!props.review" class="undo-move" :disabled="busy || !snapshot?.revision" title="撤回最近一着，可连续悔棋至开局" @click="emit('undo')">
         <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6 2.5 2.5 6 6 9.5M2.5 6h7a3.5 3.5 0 0 1 0 7H7" />
         </svg>
         悔棋
       </button>
     </div>
-    <div v-if="error" class="error-message" role="alert">{{ error }}<button v-if="!busy && (!snapshot || snapshot.result === 'ongoing' && snapshot.turn !== options.side)" @click="emit('retry')">重试</button></div>
+    <div v-if="error" class="error-message" role="alert">{{ error }}<button v-if="!props.review && !busy && (!snapshot || snapshot.result === 'ongoing' && snapshot.turn !== options.side)" @click="emit('retry')">重试</button></div>
     <Teleport defer to="#board-evaluation">
     <section class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
       <div class="evaluation-heading"><div><span class="eyebrow">局势评分</span><h2>{{ analysisBusy && !analysis ? '正在分析…' : evaluation.label }}</h2></div><span class="score">{{ scoreOutcome(analysis) ?? evaluation.text }}</span></div>

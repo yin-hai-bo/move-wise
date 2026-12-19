@@ -1,8 +1,11 @@
 use crate::engine::{self, Difficulty, Evaluation, Score, SearchControl};
+use crate::{
+    pgn::{self, Record},
+    saves,
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
-    fs::{self, OpenOptions},
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
@@ -10,7 +13,7 @@ use std::{
         Arc,
         mpsc::{self, Receiver},
     },
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
@@ -208,7 +211,28 @@ fn parse_reply(line: &str, expected_moves: usize) -> Result<Position, String> {
     Ok(position)
 }
 
+fn today() -> String {
+    chrono::Local::now().format("%Y.%m.%d").to_string()
+}
+#[derive(Serialize)]
+pub struct SaveStatus {
+    dirty: bool,
+    name: Option<String>,
+}
+#[derive(Serialize)]
+pub struct Loaded {
+    history: Vec<GameSnapshot>,
+    name: String,
+    difficulty: Option<Difficulty>,
+    review: bool,
+    unknown: bool,
+    linked: bool,
+}
+
 pub struct GameService {
+    saved: Option<(PathBuf, Record)>,
+    date: String,
+    review: bool,
     engine_path: PathBuf,
     engine: Option<RulesProcess>,
     current: Option<GameSnapshot>,
@@ -225,6 +249,9 @@ impl GameService {
     pub fn new(engine_path: PathBuf) -> Self {
         Self {
             engine_path,
+            saved: None,
+            date: today(),
+            review: false,
             engine: None,
             current: None,
             next_id: 0,
@@ -252,6 +279,9 @@ impl GameService {
     pub fn new_game(&mut self, player_side: Side, difficulty: Difficulty) -> Result<GameSnapshot, String> {
         self.shutdown();
         self.cancelled = Arc::new(SearchControl::default());
+        self.saved = None;
+        self.date = today();
+        self.review = false;
         self.difficulty = difficulty;
         let position = self.query(&[])?;
         self.next_id += 1;
@@ -266,41 +296,143 @@ impl GameService {
         Ok(snapshot)
     }
 
-    pub fn save_game(&self, directory: &Path) -> Result<(), String> {
-        let game = self
+    pub fn status(&self) -> SaveStatus {
+        let dirty = self.current.as_ref().is_some_and(|g| {
+            !self.review
+                && !g.moves.is_empty()
+                && self.saved.as_ref().is_none_or(|(_, r)| {
+                    r.moves != g.moves
+                        || r.side != Some(g.player_side)
+                        || r.difficulty != Some(self.difficulty)
+                        || r.result != g.position.result
+                })
+        });
+        SaveStatus {
+            dirty,
+            name: self.saved.as_ref().map(|(_, r)| r.name.clone()),
+        }
+    }
+
+    pub fn save_game(&mut self, dir: &Path, id: u64, name: Option<String>) -> Result<SaveStatus, String> {
+        let g = self
             .current
             .as_ref()
-            .filter(|game| !game.moves.is_empty())
-            .ok_or("没有可保存的着法。")?;
-        let data = serde_json::to_vec_pretty(&serde_json::json!({
-            "version": 1,
-            "difficulty": self.difficulty,
-            "game": game,
-        }))
-        .map_err(|error| error.to_string())?;
-        fs::create_dir_all(directory).map_err(|error| error.to_string())?;
-        let timestamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|error| error.to_string())?
-            .as_nanos();
-        let name = format!("game-{timestamp}-{}-{}", std::process::id(), game.game_id);
-        let temporary = directory.join(format!("{name}.tmp"));
-        let destination = directory.join(format!("{name}.json"));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)
-            .map_err(|error| error.to_string())?;
-        let written = file.write_all(&data).and_then(|()| file.sync_all());
-        drop(file);
-        let saved = written.and_then(|()| fs::rename(&temporary, destination));
-        if saved.is_err() {
-            let _ = fs::remove_file(temporary);
+            .filter(|g| g.game_id == id && !self.review)
+            .ok_or("当前棋局不可保存。")?;
+        if g.moves.is_empty() {
+            return Err("没有可保存的着法。".into());
         }
-        saved.map_err(|error| error.to_string())
+        let path = if name.is_none() {
+            Some(self.saved.as_ref().ok_or("请先输入棋局名称。")?.0.as_path())
+        } else {
+            None
+        };
+        let mut r = Record {
+            name: name.or_else(|| self.status().name).unwrap_or_default(),
+            date: self.date.clone(),
+            side: Some(g.player_side),
+            difficulty: Some(self.difficulty),
+            native: true,
+            result: g.position.result.clone(),
+            format: "ICCS".into(),
+            moves: g.moves.clone(),
+        };
+        let path = saves::write(dir, path, &mut r)?;
+        self.saved = Some((path, r));
+        Ok(self.status())
+    }
+
+    pub fn load(&mut self, path: PathBuf) -> Result<Loaded, String> {
+        let mut record = saves::read(&path)?;
+        let history = self.replay(&record)?;
+        let last = history.last().unwrap();
+        record.moves = last.moves.clone();
+        record.result = last.position.result.clone();
+        let saved = record.native.then(|| (path, record.clone()));
+        Ok(self.install(record, history, saved))
+    }
+
+    fn replay(&mut self, r: &Record) -> Result<Vec<GameSnapshot>, String> {
+        let mut g = GameSnapshot {
+            game_id: self.next_id + 1,
+            revision: 0,
+            player_side: r.side.unwrap_or(Side::Red),
+            moves: vec![],
+            position: self.query(&[])?,
+        };
+        let mut history = vec![g.clone()];
+        for (i, token) in r.moves.iter().enumerate() {
+            if g.position.result != GameResult::Ongoing {
+                return Err(format!("第 {} 步已超出终局。", i + 1));
+            }
+            let movement = pgn::resolve(&r.format, token, &g.position.fen, &g.position.legal_moves)
+                .ok_or_else(|| format!("第 {} 步无法识别或不合法：{token}", i + 1))?;
+            g.moves.push(movement);
+            g.position = self.query(&g.moves)?;
+            g.revision = i + 1;
+            history.push(g.clone());
+        }
+        if r.result != GameResult::Ongoing {
+            let last = history.last_mut().unwrap();
+            if last.position.result != GameResult::Ongoing && last.position.result != r.result {
+                return Err("棋谱结果与终局不一致。".into());
+            }
+            last.position.result = r.result.clone();
+        }
+        Ok(history)
+    }
+
+    fn install(&mut self, r: Record, history: Vec<GameSnapshot>, saved: Option<(PathBuf, Record)>) -> Loaded {
+        self.shutdown();
+        self.next_id += 1;
+        self.cancelled = Arc::new(SearchControl::default());
+        self.current = history.last().cloned();
+        self.saved = saved;
+        self.review = !r.native || r.difficulty.is_none();
+        self.difficulty = r.difficulty.unwrap_or(Difficulty::Beginner);
+        self.date = r.date;
+        Loaded {
+            history,
+            name: r.name,
+            difficulty: r.difficulty,
+            review: self.review,
+            unknown: r.native && r.difficulty.is_none(),
+            linked: self.saved.is_some(),
+        }
+    }
+
+    pub fn branch(&mut self, id: u64, ply: usize, side: Side, difficulty: Difficulty) -> Result<Loaded, String> {
+        let g = self
+            .current
+            .as_ref()
+            .filter(|g| g.game_id == id && ply <= g.revision)
+            .ok_or("棋局已改变。")?;
+        if ply == g.revision && g.position.result != GameResult::Ongoing {
+            return Err("终局不能续弈。".into());
+        }
+        let resume = self.review && self.saved.is_some() && ply == g.revision;
+        let r = Record {
+            name: if resume { self.status().name.unwrap() } else { String::new() },
+            date: if resume { self.date.clone() } else { today() },
+            side: Some(if resume { g.player_side } else { side }),
+            difficulty: Some(difficulty),
+            native: true,
+            result: GameResult::Ongoing,
+            format: "ICCS".into(),
+            moves: g.moves[..ply].to_vec(),
+        };
+        let history = self.replay(&r)?;
+        if history.last().unwrap().position.result != GameResult::Ongoing {
+            return Err("终局不能续弈。".into());
+        }
+        let saved = if resume { self.saved.take() } else { None };
+        Ok(self.install(r, history, saved))
     }
 
     pub fn make_move(&mut self, game_id: u64, revision: usize, movement: String) -> Result<GameSnapshot, String> {
+        if self.review {
+            return Err("请先选择续弈设置。".into());
+        }
         let current = self.current.as_ref().ok_or("请先开始新局。")?;
         if current.game_id != game_id || current.revision != revision {
             return Err("棋局已变化，请使用当前局面重试。".to_owned());
@@ -318,6 +450,9 @@ impl GameService {
     }
 
     pub fn undo_move(&mut self, game_id: u64, revision: usize) -> Result<GameSnapshot, String> {
+        if self.review {
+            return Err("请先选择续弈设置。".into());
+        }
         let current = self.current.as_ref().ok_or("请先开始新局。")?;
         if current.game_id != game_id || current.revision != revision {
             return Err("棋局已变化，请使用当前局面重试。".into());
@@ -372,6 +507,9 @@ impl GameService {
     }
 
     pub fn prepare_search(&mut self, game_id: u64, revision: usize) -> Result<SearchRequest, String> {
+        if self.review {
+            return Err("请先选择续弈设置。".into());
+        }
         let current = self.current.as_ref().ok_or("请先开始新局。")?;
         if current.game_id != game_id || current.revision != revision {
             return Err("棋局已变化，请使用当前局面重试。".into());
@@ -609,26 +747,118 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn all_notations_restore_the_same_game_and_branch_without_overwriting() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut service = service();
+        let path = dir.path().join("棋谱.pgn");
+        for (format, line) in [("Chinese", "炮二平五 馬８進７"), ("WXF", "C2.5 H8+7"), ("ICCS", "H2-E2 H9-G7")] {
+            let source = format!(
+                "[Game \"Chinese Chess\"]\n[Format \"{format}\"]\n1. {line} {{评注}} 2. {} 1-0",
+                match format {
+                    "Chinese" => "马二进三",
+                    "WXF" => "H2+3",
+                    _ => "H0-G2",
+                }
+            );
+            std::fs::write(&path, &source).unwrap();
+            let loaded = service.load(path.clone()).unwrap();
+            let end = &loaded.history[3];
+            assert_eq!(end.moves, ["h2e2", "h9g7", "h0g2"]);
+            assert_eq!(end.position.result, GameResult::RedWin);
+            assert!(loaded.review && !loaded.linked);
+            assert!(service.undo_move(end.game_id, 3).is_err());
+            assert!(service.branch(end.game_id, 3, Side::Red, Difficulty::Beginner).is_err());
+            let branch = service.branch(end.game_id, 1, Side::Black, Difficulty::Challenge).unwrap();
+            assert_eq!(branch.history[1].moves, ["h2e2"]);
+            assert!(!branch.review && !branch.linked);
+            service
+                .save_game(dir.path(), branch.history[1].game_id, Some("棋谱".into()))
+                .unwrap();
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), source);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unknown_level_and_invalid_import_preserve_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut service = service();
+        let file = dir.path().join("难度.pgn");
+        let data = "[MoveWiseVersion \"1\"]\n[MoveWiseDifficulty \"Future\"]\n[MoveWisePlayerSide \"Red\"]\n1. 炮二平五 *";
+        std::fs::write(&file, data).unwrap();
+        let game = service.load(file.clone()).unwrap();
+        assert!(game.unknown && game.review);
+        let id = game.history[1].game_id;
+        assert!(service.prepare_search(id, 1).is_err());
+        let bad = dir.path().join("bad.pgn");
+        std::fs::write(&bad, "1. 炮二平五 炮二平九 2. 无效 *").unwrap();
+        assert!(service.load(bad).is_err());
+        let resumed = service.branch(id, 1, Side::Black, Difficulty::Intermediate).unwrap();
+        assert!(resumed.linked && !resumed.review);
+        assert_eq!(resumed.history[1].player_side, Side::Red);
+        assert!(service.status().dirty);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), data);
+        service.save_game(dir.path(), resumed.history[1].game_id, None).unwrap();
+        assert_eq!(saves::read(&file).unwrap().difficulty, Some(Difficulty::Intermediate));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn saving_during_search_tracks_content_not_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut service = service();
+        let id = service.new_game(Side::Red, Difficulty::Beginner).unwrap().game_id;
+        service.make_move(id, 0, "h2e2".into()).unwrap();
+        let request = service.prepare_search(id, 1).unwrap();
+        service.save_game(dir.path(), id, Some("中炮".into())).unwrap();
+        service.finish_search(request, Ok("h9g7".into())).unwrap();
+        assert!(service.status().dirty);
+        let before = service.undo_move(id, 2).unwrap();
+        assert!(!service.status().dirty);
+        let start = service.undo_move(before.game_id, 1).unwrap();
+        let id = start.game_id;
+        assert!(service.save_game(dir.path(), id, None).is_err());
+        service.make_move(id, 0, "b0a2".into()).unwrap();
+        assert!(service.status().dirty);
+        let original = dir.path().join("中炮.pgn");
+        assert!(service.save_game(&original, id, Some("副本".into())).is_err());
+        assert!(service.status().dirty);
+        assert_eq!(saves::read(&original).unwrap().moves, ["H2-E2"]);
+        let other = dir.path().join("新目录");
+        service.save_game(&other, id, None).unwrap();
+        assert_eq!(saves::read(&original).unwrap().moves, ["B0-A2"]);
+        service.save_game(&other, id, Some("新棋局".into())).unwrap();
+        service.make_move(id, 1, "h9g7".into()).unwrap();
+        service.save_game(dir.path(), id, None).unwrap();
+        assert_eq!(saves::read(&original).unwrap().moves.len(), 1);
+        assert_eq!(saves::read(&other.join("新棋局.pgn")).unwrap().moves.len(), 2);
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn save_requires_moves_and_records_the_current_game() {
-        let directory = std::env::temp_dir().join(format!("move-wise-save-test-{}-{}", std::process::id(), fastrand::u64(..)));
+        let dir = tempfile::tempdir().unwrap();
         let mut service = service();
         let start = service.new_game(Side::Red, Difficulty::Intermediate).unwrap();
-        assert!(service.save_game(&directory).is_err());
-        assert!(!directory.exists());
-
+        assert!(service.save_game(dir.path(), start.game_id, Some("练习".into())).is_err());
         let played = service.make_move(start.game_id, 0, "b0a2".into()).unwrap();
-        service.save_game(&directory).unwrap();
-        let files: Vec<_> = fs::read_dir(&directory).unwrap().map(|entry| entry.unwrap().path()).collect();
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].extension().and_then(|extension| extension.to_str()), Some("json"));
-        let saved: serde_json::Value = serde_json::from_slice(&fs::read(&files[0]).unwrap()).unwrap();
-        assert_eq!(saved["version"], 1);
-        assert_eq!(saved["difficulty"], "进阶");
-        assert_eq!(saved["game"]["moves"], serde_json::json!(["b0a2"]));
-        assert_eq!(saved["game"]["fen"], played.position.fen);
-        assert!(service.save_game(&files[0]).is_err());
-        fs::remove_file(&files[0]).unwrap();
-        fs::remove_dir(directory).unwrap();
+        assert!(service.status().dirty);
+        for name in ["练习", "练习 (2)"] {
+            let state = service.save_game(dir.path(), start.game_id, Some("练习".into())).unwrap();
+            assert_eq!(state.name.as_deref(), Some(name));
+            assert!(!state.dirty);
+        }
+        let path = dir.path().join("练习.pgn");
+        let loaded = service.load(path.clone()).unwrap();
+        assert_eq!(loaded.history[1].position.fen, played.position.fen);
+        assert!(!loaded.review);
+        assert_eq!(loaded.difficulty, Some(Difficulty::Intermediate));
+        let branch = service
+            .branch(loaded.history[1].game_id, 0, Side::Black, Difficulty::Challenge)
+            .unwrap();
+        assert!(!branch.linked);
+        assert_eq!(branch.history.len(), 1);
+        assert_eq!(saves::read(&path).unwrap().moves, ["B0-A2"]);
     }
 
     #[cfg(windows)]

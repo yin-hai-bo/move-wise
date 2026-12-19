@@ -1,20 +1,26 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import GameFiles from "../components/GameFiles.vue";
 import ChessBoard from "../components/ChessBoard.vue";
 import StudyPanel from "../components/StudyPanel.vue";
 import { piecesFromFen, selectPiece, START_FEN } from "../chess/board";
 import { playDeniedSound } from "../audio/feedback";
-import type { BoardPreview, EngineReplies, GameOptions, GameSnapshot, PositionAnalysis } from "../types/game";
+import type { BoardPreview, EngineReplies, GameOptions, LoadedGame, GameSnapshot, PositionAnalysis } from "../types/game";
 
 const props = defineProps<{ options: GameOptions }>();
 const emit = defineEmits<{ back: [] }>();
-const leaveDialog = ref<HTMLDialogElement>();
-const showSaveNotice = ref(false);
+const files = ref<InstanceType<typeof GameFiles>>();
+const options = ref<GameOptions>(props.options);
+const reviewing = computed(() => !!options.value.loaded?.review);
+const selectedPosition = computed(() => positions.value[studyPanel.value?.historyPly ?? snapshot.value?.revision ?? 0]);
 const snapshot = ref<GameSnapshot | null>(null);
-const hasMoves = computed(() => Boolean(snapshot.value?.moves.length));
+
 const studyPanel = ref<InstanceType<typeof StudyPanel>>();
-defineExpose({ hasMoves, cancelLinePreview: () => studyPanel.value?.cancelLinePreview() });
+defineExpose({ exit: () => {
+  studyPanel.value?.cancelLinePreview();
+  return files.value?.leave("exit");
+} });
 const positions = ref<GameSnapshot[]>([]);
 const analyses = ref<PositionAnalysis[]>([]);
 const candidates = ref<EngineReplies | null>(null);
@@ -27,7 +33,7 @@ const busy = ref(true);
 const error = ref("");
 let active = true;
 
-const canPlay = computed(() => (!preview.value || preview.value.readOnly === false) && !busy.value && snapshot.value?.result === "ongoing");
+const canPlay = computed(() => !reviewing.value && (!preview.value || preview.value.readOnly === false) && !busy.value && snapshot.value?.result === "ongoing");
 const lastMove = computed(() => snapshot.value?.moves[snapshot.value.moves.length - 1]);
 const turnText = computed(() => {
   if (!snapshot.value) return busy.value ? "正在准备棋局…" : "棋局未连接";
@@ -36,11 +42,6 @@ const turnText = computed(() => {
   }
   return `${snapshot.value.turn === "red" ? "红方" : "黑方"}行棋${snapshot.value.in_check ? " · 将军" : ""}`;
 });
-
-function confirmLeave() {
-  showSaveNotice.value = false;
-  leaveDialog.value?.showModal();
-}
 
 function acceptSnapshot(state: GameSnapshot) {
   candidates.value = null;
@@ -78,7 +79,7 @@ function showPreview(position: BoardPreview | null) {
 
 async function engineTurn() {
   const state = snapshot.value;
-  if (!active || !state || state.result !== "ongoing" || state.turn === props.options.side) return;
+  if (!active || reviewing.value || !state || state.result !== "ongoing" || state.turn === options.value.side) return;
   busy.value = true;
   error.value = "";
   try {
@@ -93,7 +94,7 @@ async function engineTurn() {
 
 async function fetchReplies() {
   const state = snapshot.value;
-  if (!active || !state || state.result !== "ongoing" || state.turn === props.options.side) return;
+  if (!active || reviewing.value || !state || state.result !== "ongoing" || state.turn === options.value.side) return;
   busy.value = true;
   error.value = "";
   candidates.value = null;
@@ -124,7 +125,7 @@ async function chooseReply(movement: string) {
 
 async function undoMove() {
   const state = snapshot.value;
-  if (busy.value || !state || state.revision === 0) return;
+  if (reviewing.value || busy.value || !state || state.revision === 0) return;
   busy.value = true;
   analysisRequest++;
   analysisBusy.value = false;
@@ -159,7 +160,7 @@ async function startGame() {
   error.value = "";
   try {
     if (!isTauri()) throw new Error("请在桌面应用中开始对局，网页预览无法连接本地引擎。");
-    const state = await invoke<GameSnapshot>("game_new", { playerSide: props.options.side, difficulty: props.options.difficulty });
+    const state = await invoke<GameSnapshot>("game_new", { playerSide: options.value.side, difficulty: options.value.difficulty });
     if (!active) {
       void invoke("game_end", { gameId: state.game_id }).catch(() => {});
       return;
@@ -174,7 +175,18 @@ async function startGame() {
     if (active) busy.value = false;
   }
 }
-onMounted(startGame);
+async function restore(loaded: LoadedGame) {
+  const state = loaded.history[loaded.history.length - 1];
+  options.value = { side: state.player_side, difficulty: loaded.difficulty ?? "入门", loaded };
+  positions.value = loaded.history.slice(0, -1);
+  analyses.value = [];
+  preview.value = null;
+  error.value = loaded.unknown ? "原难度无法识别，请在续弈时重新选择。" : "";
+  acceptSnapshot(state);
+  busy.value = false;
+  if (!loaded.review) await engineTurn();
+}
+onMounted(() => props.options.loaded ? restore(props.options.loaded) : startGame());
 onUnmounted(() => {
   active = false;
   if (snapshot.value) void invoke("game_end", { gameId: snapshot.value.game_id }).catch(() => {});
@@ -246,9 +258,9 @@ async function makeMove(movement: string) {
       </section>
 
       <aside class="study-panel" aria-label="棋局与学习信息">
-        <StudyPanel ref="studyPanel" :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame">
+        <StudyPanel ref="studyPanel" :review="reviewing" :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame">
           <template #score-action>
-            <button class="return-home" @click="confirmLeave">
+            <button class="return-home" @click="files?.leave('home')">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M6 2.5H3v11h3M6 8h7.5m-3-3 3 3-3 3" />
               </svg>
@@ -259,16 +271,10 @@ async function makeMove(movement: string) {
       </aside>
     </div>
   </main>
-  <footer id="game-footer" class="game-footer"></footer>
-  <dialog ref="leaveDialog" class="modal" :class="{ 'game-exit-modal': hasMoves }" aria-labelledby="leave-game-title">
-    <h2 id="leave-game-title">退出对弈？</h2>
-    <div class="exit-actions">
-      <button class="modal-secondary" @click="emit('back')">{{ hasMoves ? '退出对弈不保存' : '退出对局并返回首页' }}</button>
-      <button v-if="hasMoves" class="modal-secondary" @click="showSaveNotice = true">保存并返回首页</button>
-      <button class="modal-primary" autofocus @click="leaveDialog?.close()">继续对弈</button>
-    </div>
-    <p v-if="hasMoves && showSaveNotice" class="development-note" role="status">暂不支持保存棋局，当前对局仍保留。</p>
-  </dialog>
+  <footer id="game-footer" class="game-footer">
+    <GameFiles ref="files" :key="options.loaded?.history[0].game_id" :options="options" :snapshot="snapshot"
+      :selected="selectedPosition" :busy="busy" @resume="restore" @back="emit('back')" />
+  </footer>
 </template>
 
 <style scoped>
@@ -282,13 +288,6 @@ async function makeMove(movement: string) {
 .study-panel { display: flex; flex-direction: column; min-height: 0; }
 .return-home { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid #b8a17155; border-radius: 3px; background: transparent; color: #dfc99d; font-size: 12px; line-height: 14px; white-space: nowrap; }
 .return-home:hover { background: #d7bd8914; }
-.game-exit-modal { width: min(520px, calc(100% - 36px)); }
-.game-exit-modal .exit-actions button { white-space: nowrap; }
-@media (max-width: 480px) {
-  .game-exit-modal { padding-inline: 16px; }
-  .game-exit-modal .exit-actions { gap: 6px; }
-  .game-exit-modal .exit-actions button { padding-inline: 6px; }
-}
 @media (max-width: 900px) { .game-view { padding: 20px 24px 16px; } .game-layout { grid-template-columns: minmax(0, 1fr) 280px; gap: 24px; } }
 @media (max-width: 620px) { .game-view { height: auto; padding: 18px; } .game-layout { grid-template-columns: 1fr; gap: 25px; } .board-area { grid-template-rows: auto auto; } .board-area > .playing-board { height: auto; } }
 </style>

@@ -1,7 +1,18 @@
 export type Side = "red" | "black";
-export type Difficulty = "入门" | "进阶" | "挑战";
+export const difficultyLevels = ["入门", "进阶", "挑战"] as const;
+export type Difficulty = typeof difficultyLevels[number];
+
+export interface LoadedGame {
+  history: GameSnapshot[];
+  name: string;
+  difficulty: Difficulty | null;
+  review: boolean;
+  unknown: boolean;
+  linked: boolean;
+}
 
 export interface GameOptions {
+  loaded?: LoadedGame;
   side: Side;
   difficulty: Difficulty;
 }
