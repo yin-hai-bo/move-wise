@@ -8,7 +8,7 @@ use tauri::{Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, Webvie
 
 struct GameState(Arc<Mutex<GameService>>);
 
-fn dock_move_history(main: &WebviewWindow, panel: &WebviewWindow, make_room: bool) -> tauri::Result<()> {
+fn dock_study_panel(main: &WebviewWindow, panel: &WebviewWindow, make_room: bool) -> tauri::Result<()> {
     let mut position = main.outer_position()?;
     let size = main.outer_size()?;
     let scale = main.scale_factor()?;
@@ -23,18 +23,33 @@ fn dock_move_history(main: &WebviewWindow, panel: &WebviewWindow, make_room: boo
             main.set_position(position)?;
         }
     }
-    panel.set_position(PhysicalPosition::new(position.x + size.width as i32, position.y))?;
-    panel.set_size(PhysicalSize::new(width, size.height / 2))
+    let half = size.height / 2;
+    let (offset, height) = if panel.label() == "line-preview" {
+        (half, size.height - half)
+    } else {
+        (0, half)
+    };
+    panel.set_position(PhysicalPosition::new(position.x + size.width as i32, position.y + offset as i32))?;
+    // set_size takes the inner size, while docking aligns the outer edges.
+    let outer = panel.outer_size()?;
+    let inner = panel.inner_size()?;
+    panel.set_size(PhysicalSize::new(
+        width.saturating_sub(outer.width.saturating_sub(inner.width)),
+        height.saturating_sub(outer.height.saturating_sub(inner.height)),
+    ))
 }
 
 #[tauri::command]
-fn set_move_history_visible(app: tauri::AppHandle, visible: bool) -> Result<(), String> {
-    let panel = app.get_webview_window("move-history").ok_or("着法记录窗口不可用。")?;
+fn set_study_panel_visible(app: tauri::AppHandle, label: &str, visible: bool) -> Result<(), String> {
+    if !matches!(label, "move-history" | "line-preview") {
+        return Err("无效的学习面板。".to_owned());
+    }
+    let panel = app.get_webview_window(label).ok_or("学习面板不可用。")?;
     if !visible {
         return panel.hide().map_err(|error| error.to_string());
     }
     let main = app.get_webview_window("main").ok_or("主窗口不可用。")?;
-    dock_move_history(&main, &panel, true)
+    dock_study_panel(&main, &panel, true)
         .and_then(|()| panel.show())
         .map_err(|error| error.to_string())
 }
@@ -172,24 +187,29 @@ pub fn run() {
             }
             app.manage(GameState(Arc::new(Mutex::new(GameService::new(engine)))));
             let main = app.get_webview_window("main").expect("main window");
-            let panel = WebviewWindowBuilder::new(app, "move-history", WebviewUrl::App("index.html".into()))
-                .title("着法记录")
-                .decorations(false)
-                .resizable(false)
-                .skip_taskbar(true)
-                .focused(false)
-                .visible(false)
-                .inner_size(300.0, 390.0);
-            #[cfg(target_os = "windows")]
-            let panel = panel.owner(&main)?;
-            let panel = panel.build()?;
-            let app_handle = app.handle().clone();
-            panel.on_window_event(move |event| {
-                if let WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = app_handle.emit_to("main", "move-history-close", ());
-                }
-            });
+            let mut panels = Vec::new();
+            for (label, title) in [("move-history", "着法记录"), ("line-preview", "参考变化预演")] {
+                let panel = WebviewWindowBuilder::new(app, label, WebviewUrl::App("index.html".into()))
+                    .title(title)
+                    .decorations(false)
+                    .resizable(false)
+                    .skip_taskbar(true)
+                    .focused(false)
+                    .visible(false)
+                    .inner_size(300.0, 390.0);
+                #[cfg(target_os = "windows")]
+                let panel = panel.owner(&main)?;
+                let panel = panel.build()?;
+                let app_handle = app.handle().clone();
+                let close_event = format!("{label}-close");
+                panel.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = app_handle.emit_to("main", &close_event, ());
+                    }
+                });
+                panels.push(panel);
+            }
             let main_window = main.clone();
             main.on_window_event(move |event| match event {
                 WindowEvent::CloseRequested { api, .. } => {
@@ -197,12 +217,16 @@ pub fn run() {
                     let _ = main_window.emit_to("main", "app-close-requested", ());
                 }
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }
-                    if panel.is_visible().unwrap_or(false) && !main_window.is_minimized().unwrap_or(false) =>
+                    if !main_window.is_minimized().unwrap_or(false) =>
                 {
-                    let _ = dock_move_history(&main_window, &panel, false);
+                    for panel in panels.iter().filter(|panel| panel.is_visible().unwrap_or(false)) {
+                        let _ = dock_study_panel(&main_window, panel, false);
+                    }
                 }
                 WindowEvent::Destroyed => {
-                    let _ = panel.destroy();
+                    for panel in &panels {
+                        let _ = panel.destroy();
+                    }
                 }
                 _ => {}
             });
@@ -211,7 +235,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             greet,
             is_debug_build,
-            set_move_history_visible,
+            set_study_panel_visible,
             game_new,
             game_make_move,
             game_undo_move,

@@ -109,25 +109,18 @@ export function scoreDropExplanation(before: PositionAnalysis | undefined, after
   return [issue, `${variation.join(' → ')}。`, consequence, comparison].filter(Boolean).join(" ");
 }
 
-export function opponentMoveForecast(analysis: PositionAnalysis | undefined) {
-  if (!analysis?.line.length || analysis.revision === 0 || analysis.turn !== analysis.player_side || analysis.result !== "ongoing") return null;
-  const variation = analysis.line.map((step, index) => {
-    const before = index === 0 ? analysis.fen : analysis.line[index - 1].fen;
-    return `${index % 2 === 0 ? '你' : '对手'}${chineseMove(before, step.movement)}`;
-  });
-  const first = analysis.line[0];
-  return `引擎给出的一条参考变化是 ${variation.join(' → ')}。在这条变化的第一步，${describeMove(analysis.fen, first.movement, first).text}`;
+export function hasOpponentMoveVariation(analysis: PositionAnalysis | undefined) {
+  return Boolean(analysis && analysis.line.length > 0 && analysis.revision > 0
+    && analysis.turn === analysis.player_side && analysis.result === "ongoing");
 }
 
 export function responseGuidance(analysis: PositionAnalysis | undefined) {
-  if (!analysis?.line.length) return { hint: "", forecast: "" };
+  if (!analysis?.line.length) return { forecast: "" };
   const first = analysis.line[0];
   const label = chineseMove(analysis.fen, first.movement);
-  const fact = describeMove(analysis.fen, first.movement, first);
   const second = analysis.line[1];
   const actor = analysis.turn === analysis.player_side ? "你" : "对手";
   return {
-    hint: analysis.in_check ? "当前处于被将军状态，必须先应将。可先尝试寻找合法的解将方式。" : first.in_check ? "局面中有可考虑的将军手段，先核对对方会如何解将。" : fact.tag === "吃子" ? "局面中有可考虑的吃子机会，先核对吃子后对方的反击。" : fact.tag === "出动子力" ? "可以优先考虑出动底线子力，增加参与战斗的棋子。" : fact.tag === "兵卒过河" ? "可以考虑推进兵卒过河，扩大其活动范围。" : "留意局部子力的位置与活动线路，结合对方的应手思考下一步。",
     forecast: second ? `在参考变化中，${actor}走${label}后，${actor === '你' ? '对手' : '你'}可能以${chineseMove(first.fen, second.movement)}应对。` : "当前参考变化较短，没有更多可靠的后续着法。",
   };
 }
@@ -135,5 +128,5 @@ export function responseGuidance(analysis: PositionAnalysis | undefined) {
 export function lastMoveContext(position: GameSnapshot, before: GameSnapshot | undefined) {
   const movement = position.moves[position.revision - 1];
   if (!movement || !before) return null;
-  return { movement, label: chineseMove(before.fen, movement), ...describeMove(before.fen, movement, position) };
+  return { movement, label: chineseMove(before.fen, movement) };
 }

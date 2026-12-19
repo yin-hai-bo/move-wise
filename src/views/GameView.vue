@@ -13,7 +13,8 @@ const leaveDialog = ref<HTMLDialogElement>();
 const showSaveNotice = ref(false);
 const snapshot = ref<GameSnapshot | null>(null);
 const hasMoves = computed(() => Boolean(snapshot.value?.moves.length));
-defineExpose({ hasMoves });
+const studyPanel = ref<InstanceType<typeof StudyPanel>>();
+defineExpose({ hasMoves, cancelLinePreview: () => studyPanel.value?.cancelLinePreview() });
 const positions = ref<GameSnapshot[]>([]);
 const analyses = ref<PositionAnalysis[]>([]);
 const candidates = ref<EngineReplies | null>(null);
@@ -245,7 +246,7 @@ async function makeMove(movement: string) {
       </section>
 
       <aside class="study-panel" aria-label="棋局与学习信息">
-        <StudyPanel :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame">
+        <StudyPanel ref="studyPanel" :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame">
           <template #score-action>
             <button class="return-home" @click="confirmLeave">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

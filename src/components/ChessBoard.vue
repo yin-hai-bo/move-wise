@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { displayPoint, moveAtPoint, piecesFromFen, squareAtPoint } from "../chess/board";
 import type { Side } from "../types/game";
 
@@ -46,8 +46,9 @@ function boardPoint(event: MouseEvent) {
   return transform ? new DOMPoint(event.clientX, event.clientY).matrixTransform(transform.inverse()) : null;
 }
 
-function clickBoard(event: MouseEvent) {
+async function clickBoard(event: MouseEvent) {
   if (suppressClick) { suppressClick = false; return; }
+  if (!props.interactive) await nextTick();
   if (!props.interactive) return;
   const point = boardPoint(event);
   if (!point) return;
@@ -55,9 +56,11 @@ function clickBoard(event: MouseEvent) {
   if (square) emit("squareClick", square);
 }
 
-function pointerDown(event: PointerEvent) {
+async function pointerDown(event: PointerEvent) {
   if (event.button !== 0 || !event.isPrimary) return;
   suppressClick = false;
+  // The main window may have just ended a variation preview in the capture phase.
+  if (!props.interactive) await nextTick();
   if (!props.interactive) return;
   const point = boardPoint(event);
   if (!point) return;
@@ -71,6 +74,11 @@ function pointerDown(event: PointerEvent) {
   const center = displayPoint(square, props.side);
   drag.value = { pointerId: event.pointerId, square, startX: event.clientX, startY: event.clientY, offsetX: point.x - center.x, offsetY: point.y - center.y, x: center.x, y: center.y, moving: false };
   board.value?.setPointerCapture(event.pointerId);
+}
+
+async function activateSquare(square: string) {
+  if (!props.interactive) await nextTick();
+  if (canFocus(square)) emit("squareClick", square);
 }
 
 function pointerMove(event: PointerEvent) {
@@ -157,7 +165,7 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
       </g>
     </g>
     <circle v-for="square in targets" :key="`target-${square}`" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" :r="pieces.some(piece => piece.square === square) ? 26 : 6" class="legal-target" :class="{ capture: pieces.some(piece => piece.square === square) }" />
-    <circle v-for="square in squares" :key="square" class="square-hit" :class="{ actionable: canFocus(square) }" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" r="26" :data-square="square" :role="canFocus(square) ? 'button' : undefined" :tabindex="canFocus(square) ? 0 : undefined" :aria-label="canFocus(square) ? squareLabel(square) : undefined" @keydown.enter.prevent="canFocus(square) && emit('squareClick', square)" @keydown.space.prevent="canFocus(square) && emit('squareClick', square)" />
+    <circle v-for="square in squares" :key="square" class="square-hit" :class="{ actionable: canFocus(square) }" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" r="26" :data-square="square" :role="canFocus(square) ? 'button' : undefined" :tabindex="canFocus(square) ? 0 : undefined" :aria-label="canFocus(square) ? squareLabel(square) : undefined" @keydown.enter.prevent="activateSquare(square)" @keydown.space.prevent="activateSquare(square)" />
     <line v-if="annotation" v-bind="annotation" class="coach-arrow" marker-end="url(#coach-arrow-head)" />
   </svg>
 </template>

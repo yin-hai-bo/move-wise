@@ -13,6 +13,7 @@ const gameView = ref<InstanceType<typeof GameView>>();
 const exitDialog = ref<InstanceType<typeof ExitDialog>>();
 
 function requestExit() {
+  gameView.value?.cancelLinePreview();
   exitDialog.value?.show();
 }
 

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "move-history",
-  "description": "Event access for the move history panel",
-  "windows": ["move-history"],
+  "description": "Event access for the study panels",
+  "windows": ["move-history", "line-preview"],
   "permissions": ["core:event:default"]
 }
