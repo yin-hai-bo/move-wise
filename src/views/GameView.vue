@@ -3,8 +3,9 @@ import { computed, onMounted, onUnmounted, ref } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import GameFiles from "../components/GameFiles.vue";
 import ChessBoard from "../components/ChessBoard.vue";
+import CheckmateEffect from "../components/CheckmateEffect.vue";
 import StudyPanel from "../components/StudyPanel.vue";
-import { piecesFromFen, selectPiece, START_FEN } from "../chess/board";
+import { isCheckmatingMove, piecesFromFen, selectPiece, START_FEN } from "../chess/board";
 import { playDeniedSound } from "../audio/feedback";
 import type { BoardPreview, EngineReplies, GameOptions, LoadedGame, GameSnapshot, PositionAnalysis } from "../types/game";
 
@@ -15,6 +16,7 @@ const options = ref<GameOptions>(props.options);
 const reviewing = computed(() => !!options.value.loaded?.review);
 const selectedPosition = computed(() => positions.value[studyPanel.value?.historyPly ?? snapshot.value?.revision ?? 0]);
 const snapshot = ref<GameSnapshot | null>(null);
+const checkmate = ref(false);
 
 const studyPanel = ref<InstanceType<typeof StudyPanel>>();
 defineExpose({ exit: () => {
@@ -44,6 +46,7 @@ const turnText = computed(() => {
 });
 
 function acceptSnapshot(state: GameSnapshot) {
+  checkmate.value = isCheckmatingMove(snapshot.value, state);
   candidates.value = null;
   analysisRequest++;
   analysisBusy.value = false;
@@ -73,6 +76,7 @@ async function requestAnalysis(revision: number) {
 }
 
 function showPreview(position: BoardPreview | null) {
+  if (position) checkmate.value = false;
   selected.value = null;
   preview.value = position;
 }
@@ -253,7 +257,9 @@ async function makeMove(movement: string) {
     <div class="game-layout">
       <section class="board-area" aria-label="对弈棋盘">
         <div v-if="preview?.label" class="board-preview-label" aria-live="polite">{{ preview.label }}<span>{{ preview.readOnly === false ? '可继续行棋' : '仅供查看' }}</span></div>
-        <ChessBoard :side="preview?.side ?? options.side" :move-side="snapshot?.turn ?? options.side" :fen="preview?.fen ?? snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="canPlay ? snapshot?.legal_moves ?? [] : []" :interactive="canPlay" :last-move="preview ? preview.lastMove : lastMove" :annotation-move="preview?.arrow" :marked-squares="preview?.marks" @square-click="selectSquare" @piece-drop="dropPiece" />
+        <ChessBoard :side="preview?.side ?? options.side" :move-side="snapshot?.turn ?? options.side" :fen="preview?.fen ?? snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="canPlay ? snapshot?.legal_moves ?? [] : []" :interactive="canPlay" :last-move="preview ? preview.lastMove : lastMove" :annotation-move="preview?.arrow" :marked-squares="preview?.marks" @square-click="selectSquare" @piece-drop="dropPiece">
+          <CheckmateEffect v-if="checkmate" @done="checkmate = false" />
+        </ChessBoard>
         <div id="board-evaluation" />
       </section>
 

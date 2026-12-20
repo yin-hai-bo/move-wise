@@ -167,6 +167,7 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
     <circle v-for="square in targets" :key="`target-${square}`" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" :r="pieces.some(piece => piece.square === square) ? 26 : 6" class="legal-target" :class="{ capture: pieces.some(piece => piece.square === square) }" />
     <circle v-for="square in squares" :key="square" class="square-hit" :class="{ actionable: canFocus(square) }" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" r="26" :data-square="square" :role="canFocus(square) ? 'button' : undefined" :tabindex="canFocus(square) ? 0 : undefined" :aria-label="canFocus(square) ? squareLabel(square) : undefined" @keydown.enter.prevent="activateSquare(square)" @keydown.space.prevent="activateSquare(square)" />
     <line v-if="annotation" v-bind="annotation" class="coach-arrow" marker-end="url(#coach-arrow-head)" />
+    <slot />
   </svg>
 </template>
 

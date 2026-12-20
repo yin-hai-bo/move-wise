@@ -1,4 +1,4 @@
-import type { Side } from "../types/game";
+import type { GameSnapshot, Side } from "../types/game";
 
 export const START_FEN = "rnbakabnr/9/1c5c1/p1p1p1p1p/9/9/P1P1P1P1P/1C5C1/9/RNBAKABNR w - - 0 1";
 
@@ -6,6 +6,11 @@ export interface BoardPiece {
   square: string;
   side: Side;
   text: string;
+}
+
+export function isCheckmatingMove(previous: GameSnapshot | null, current: GameSnapshot) {
+  return current.reason === "checkmate" && previous?.game_id === current.game_id
+    && previous.revision + 1 === current.revision;
 }
 
 export function selectPiece(square: string, selected: string | null, legalMoves: string[]) {

@@ -1,6 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { displayPoint, moveAtPoint, piecesFromFen, selectPiece, squareAtPoint, START_FEN } from "../src/chess/board.ts";
+import { displayPoint, isCheckmatingMove, moveAtPoint, piecesFromFen, selectPiece, squareAtPoint, START_FEN } from "../src/chess/board.ts";
+
+test("checkmate feedback only fires on the next move of the same game", () => {
+  const before = { game_id: 1, revision: 14 };
+  const mate = { game_id: 1, revision: 15, reason: "checkmate" };
+  assert.equal(isCheckmatingMove(before, mate), true);
+  assert.equal(isCheckmatingMove(null, mate), false);
+  assert.equal(isCheckmatingMove(mate, mate), false);
+  assert.equal(isCheckmatingMove(before, { ...mate, game_id: 2 }), false);
+  for (const reason of ["none", "stalemate", "rule"]) {
+    assert.equal(isCheckmatingMove(before, { ...mate, reason, in_check: true }), false);
+  }
+});
 
 test("standard FEN renders all pieces with the correct sides and squares", () => {
   const pieces = piecesFromFen(START_FEN);
