@@ -217,6 +217,7 @@ async function selectSquare(square: string) {
   if (!selected.value) return;
   const movement = selected.value + square;
   if (!state.legal_moves.includes(movement)) {
+    void playDeniedSound();
     error.value = "这一步不合法，请选择高亮的落点。";
     return;
   }
