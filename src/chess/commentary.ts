@@ -45,14 +45,15 @@ export function scoreView(analysis: PositionAnalysis | undefined) {
   if (analysis.result !== "ongoing") {
     if (analysis.result === "draw") return { text: "和", label: "本局和棋", percent: 50 };
     const won = analysis.result === `${analysis.player_side}_win`;
-    return { text: won ? "胜" : "负", label: won ? "你方获胜" : "对手获胜", percent: won ? 100 : 0 };
+    const color = analysis.player_side === "red" ? "红" : "黑";
+    return { text: won ? "胜" : "负", label: won ? `己方执${color}获胜` : "对手获胜", percent: won ? 100 : 0 };
   }
   const score = analysis.score;
   if (!score) return { text: "—", label: "暂无评分", percent: 50 };
-  if (score.kind === "mate") return { text: scoreText(score), label: score.value > 0 ? "你方有杀棋" : "对手有杀棋", percent: score.value > 0 ? 95 : 5 };
+  if (score.kind === "mate") return { text: scoreText(score), label: score.value > 0 ? "己方有杀棋" : "对手有杀棋", percent: score.value > 0 ? 95 : 5 };
   return {
     text: scoreText(score),
-    label: score.value > 150 ? "你方明显占优" : score.value > 40 ? "你方稍优" : score.value < -150 ? "对手明显占优" : score.value < -40 ? "对手稍优" : "局势接近均衡",
+    label: score.value > 150 ? "己方明显占优" : score.value > 40 ? "己方稍优" : score.value < -150 ? "对手明显占优" : score.value < -40 ? "对手稍优" : "局势接近均衡",
     percent: 50 + 45 * Math.tanh(score.value / 400),
   };
 }
@@ -102,7 +103,7 @@ export function scoreDropExplanation(before: PositionAnalysis | undefined, after
     return `${opponent ? '对手' : '你'}${label}`;
   });
 
-  const exchange = [lost.length ? `你方被吃掉${lost.join('、')}` : "", taken.length ? `对手被吃掉${taken.join('、')}` : ""].filter(Boolean);
+  const exchange = [lost.length ? `己方被吃掉${lost.join('、')}` : "", taken.length ? `对手被吃掉${taken.join('、')}` : ""].filter(Boolean);
   const consequence = newlyLosing ? "这步之后，引擎找到了对手的杀棋。" : exchange.length ? `走完这段参考变化，${exchange.join('，')}。` : "这条参考变化未揭示具体的掉分原因。";
   const alternative = before.line[0]?.movement;
   const comparison = alternative && alternative !== played ? `落子前，引擎推荐${chineseMove(before.fen, alternative)}。` : "";

@@ -21,9 +21,27 @@ const difficulty = ref(props.options.difficulty);
 const ply = ref(0);
 const review = computed(() => !!props.options.loaded?.review);
 const unknown = computed(() => props.options.loaded?.unknown && ply.value === props.snapshot?.revision);
-const canSave = computed(() => !review.value && !!props.snapshot?.revision && !working.value);
+const canSaveAs = computed(() => !review.value && !!props.snapshot?.revision && !working.value);
+const dirty = ref(false);
 const canContinue = computed(() => props.selected?.result === "ongoing" && (review.value || props.selected.revision !== props.snapshot?.revision));
 type Status = { dirty: boolean; name: string | null };
+
+watch([() => props.snapshot, canSaveAs], async ([, enabled], _, onCleanup) => {
+  dirty.value = false;
+  if (!enabled) return;
+  if (!linked.value) {
+    dirty.value = true;
+    return;
+  }
+  let current = true;
+  onCleanup(() => { current = false; });
+  try {
+    const status = await invoke<Status>("game_status");
+    if (current) dirty.value = status.dirty;
+  } catch (cause) {
+    if (current) fail(cause);
+  }
+}, { immediate: true });
 
 function show(page: typeof panel.value) {
   panel.value = page;
@@ -104,8 +122,8 @@ defineExpose({ leave });
   <span class="file-title" role="status" :title="title">{{ title || '新棋局' }}{{ review ? ' · 复盘' : saved ? ' · 已保存' : '' }}</span>
   <button v-if="canContinue" class="file-action" :disabled="busy || working" @click="leave('branch')">从此处续弈</button>
   <template v-if="!review">
-    <button class="file-action" :disabled="!canSave" @click="save(false)">保存</button>
-    <button class="file-action" :disabled="!canSave" @click="save(true)">另存为</button>
+    <button class="file-action" :disabled="!canSaveAs || !dirty" @click="save(false)">保存</button>
+    <button class="file-action" :disabled="!canSaveAs" @click="save(true)">另存为</button>
   </template>
   <dialog ref="dialog" class="modal" aria-labelledby="file-heading" @cancel="working && $event.preventDefault()">
     <template v-if="panel === 'confirm'">

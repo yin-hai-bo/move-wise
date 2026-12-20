@@ -243,7 +243,10 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
         <button v-if="!canPreviewOpponentVariation && step === null" class="text-action" @click="startLine">预演后续 {{ line.length }} 步 <span aria-hidden="true">→</span></button>
       </div>
     </section>
-    <p v-else-if="position && position.result !== 'ongoing'" class="terminal-note">本局已结束。{{ position.reason === 'checkmate' ? '将死。' : position.reason === 'stalemate' ? '困毙。' : position.reason === 'rule' ? '依据完整棋谱作出规则裁决。' : '' }}</p>
+    <p v-else-if="position && position.result !== 'ongoing'" class="terminal-note">
+      <template v-if="position.result === 'draw'">本局已结束。{{ position.reason === 'rule' ? '依据完整棋谱作出规则裁决。' : '' }}</template>
+      <template v-else>棋局已结束，{{ position.result === 'red_win' ? '红' : '黑' }}棋获胜。</template>
+    </p>
     <p v-if="lineError" class="error-message" role="alert">{{ lineError }}</p>
     <button v-if="historyPly !== null" class="text-action" @click="returnToPosition">回到当前局面 →</button>
     <Teleport defer to="#game-footer">

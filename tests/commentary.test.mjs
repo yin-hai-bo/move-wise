@@ -16,7 +16,7 @@ test("score drops after the player's move explain only concrete effects from the
   assert.match(scoreDropExplanation(before, after), /吃掉你的马并将军/);
   assert.match(scoreDropExplanation(before, after), /落子前，引擎推荐马八进七/);
   const exchange = { ...after, line: [{ ...reply, in_check: false }, { movement: "a0b0", fen: START_FEN, in_check: false, result: "ongoing" }] };
-  assert.match(scoreDropExplanation(before, exchange), /你方被吃掉马，对手被吃掉炮/);
+  assert.match(scoreDropExplanation(before, exchange), /己方被吃掉马，对手被吃掉炮/);
   const quiet = { ...after, line: [{ ...reply, movement: "h9g7", fen: afterKnight, in_check: false }] };
   assert.match(scoreDropExplanation(before, quiet), /对手马8进7.*未揭示具体的掉分原因/);
   assert.match(scoreDropExplanation(before, { ...after, score: { kind: "mate", value: -3 } }), /找到了对手的杀棋/);
@@ -34,6 +34,9 @@ test("score display keeps centipawns, mate distances, terminal results and missi
   assert.equal(scoreView(analysis({ score: { kind: "mate", value: 3 } })).text, "M3");
   assert.equal(scoreView(analysis({ score: { kind: "mate", value: -2 } })).label, "对手有杀棋");
   assert.equal(scoreView(analysis({ result: "black_win", player_side: "black" })).text, "胜");
+  assert.equal(scoreView(analysis({ result: "red_win" })).label, "己方执红获胜");
+  assert.equal(scoreView(analysis({ result: "black_win", player_side: "black" })).label, "己方执黑获胜");
+  assert.equal(scoreView(analysis({ result: "black_win" })).label, "对手获胜");
   assert.equal(scoreView(analysis({ result: "black_win" })).text, "负");
   assert.equal(scoreView(analysis({ result: "draw" })).text, "和");
   assert.ok(scoreView(analysis({ score: { kind: "cp", value: 999999 } })).percent <= 95);
