@@ -1,9 +1,56 @@
 use crate::{
-    engine::Difficulty,
+    engine::{Difficulty, Score},
     game::{GameResult, Side},
 };
 use regex::Regex;
-use std::sync::LazyLock;
+use std::{collections::BTreeMap, sync::LazyLock};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct SavedAnalysis {
+    pub score: Option<Score>, // Red's perspective.
+    pub depth: u32,
+    pub nodes: u64,
+    pub pv: Vec<String>,
+}
+
+impl SavedAnalysis {
+    fn comment(&self) -> String {
+        let score = match self.score {
+            Some(Score::Cp(n)) => format!("{:.2}", f64::from(n) / 100.0),
+            Some(Score::Mate(n)) => format!("#{n}"),
+            None => "-".into(),
+        };
+        format!(
+            " {{[%eval {score}] [%depth {}] [%nodes {}] [%pv {}]}}",
+            self.depth,
+            self.nodes,
+            self.pv.join(" ")
+        )
+    }
+
+    fn parse(comment: &str) -> Option<Self> {
+        let (score, rest) = comment.strip_prefix("[%eval ")?.split_once("] [%depth ")?;
+        let (depth, rest) = rest.split_once("] [%nodes ")?;
+        let (nodes, pv) = rest.split_once("] [%pv ")?;
+        let score = match score {
+            "-" => None,
+            s if s.starts_with('#') => Some(Score::Mate(s[1..].parse().ok()?)),
+            s => {
+                let (whole, fraction) = s.split_once('.')?;
+                if fraction.len() != 2 {
+                    return None;
+                }
+                Some(Score::Cp(format!("{whole}{fraction}").parse().ok()?))
+            }
+        };
+        Some(Self {
+            score,
+            depth: depth.parse().ok()?,
+            nodes: nodes.parse().ok()?,
+            pv: pv.strip_suffix(']')?.split_whitespace().take(5).map(String::from).collect(),
+        })
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Record {
@@ -15,6 +62,7 @@ pub struct Record {
     pub result: GameResult,
     pub format: String,
     pub moves: Vec<String>,
+    pub analyses: BTreeMap<usize, SavedAnalysis>,
 }
 
 pub fn difficulty_id(d: Difficulty) -> &'static str {
@@ -55,11 +103,18 @@ impl Record {
             self.date,
             difficulty_id(self.difficulty.expect("saving a playable game"))
         );
+        if let Some(a) = self.analyses.get(&0) {
+            text.push_str(a.comment().trim());
+            text.push('\n');
+        }
         for (i, pair) in self.moves.chunks(2).enumerate() {
             text.push_str(&format!("{}.", i + 1));
-            for m in pair {
+            for (j, m) in pair.iter().enumerate() {
                 let m = m.to_ascii_uppercase();
                 text.push_str(&format!(" {}-{}", &m[..2], &m[2..]));
+                if let Some(a) = self.analyses.get(&(2 * i + j + 1)) {
+                    text.push_str(&a.comment());
+                }
             }
             text.push('\n');
         }
@@ -74,6 +129,8 @@ pub fn parse(input: &str) -> Result<Record, String> {
     let mut moves = Vec::new();
     let mut end = None;
     let mut comment = false;
+    let mut note = String::new();
+    let mut analyses = BTreeMap::new();
     let mut depth = 0;
     for line in input.trim_start_matches('\u{feff}').lines().map(str::trim) {
         if !comment && depth == 0 && line.starts_with('[') {
@@ -85,10 +142,19 @@ pub fn parse(input: &str) -> Result<Record, String> {
             continue;
         }
         let mut body = String::new();
+        let mut chunks = Vec::new();
         for c in line.chars() {
             if comment {
                 if c == '}' {
                     comment = false;
+                    if depth == 0
+                        && let Some(a) = SavedAnalysis::parse(&note)
+                    {
+                        chunks.push((std::mem::take(&mut body), Some(a)));
+                    }
+                    note.clear();
+                } else {
+                    note.push(c);
                 }
                 continue;
             }
@@ -107,19 +173,25 @@ pub fn parse(input: &str) -> Result<Record, String> {
                 _ => (),
             }
         }
-        for word in body.split_whitespace() {
-            let token = NUMBER.replace(word, "");
-            let m = token.trim_end_matches(['!', '?', '！', '？', '#']);
-            if m.is_empty() || m == "..." || m.starts_with('$') {
-                continue;
+        chunks.push((body, None));
+        for (body, note) in chunks {
+            for word in body.split_whitespace() {
+                let token = NUMBER.replace(word, "");
+                let m = token.trim_end_matches(['!', '?', '！', '？', '#']);
+                if m.is_empty() || m == "..." || m.starts_with('$') {
+                    continue;
+                }
+                if end.is_some() {
+                    return Err("结果后还有着法，暂不支持多局棋谱。".into());
+                }
+                if matches!(m, "*" | "1-0" | "0-1" | "1/2-1/2") {
+                    end = Some(m.to_owned());
+                } else {
+                    moves.push(m.to_owned());
+                }
             }
-            if end.is_some() {
-                return Err("结果后还有着法，暂不支持多局棋谱。".into());
-            }
-            if matches!(m, "*" | "1-0" | "0-1" | "1/2-1/2") {
-                end = Some(m.to_owned());
-            } else {
-                moves.push(m.to_owned());
+            if let Some(a) = note {
+                analyses.insert(moves.len(), a);
             }
         }
     }
@@ -178,6 +250,7 @@ pub fn parse(input: &str) -> Result<Record, String> {
         result,
         format: format.into(),
         moves,
+        analyses,
     })
 }
 
@@ -292,6 +365,15 @@ mod tests {
         assert!(parse("1. 炮二平五 * 1. 马二进三 *").is_err());
         assert!(parse("1. 炮二平五 {未结束").is_err());
     }
+    #[test]
+    fn only_main_line_analysis_is_attached_to_its_ply() {
+        let note = "{[%eval -0.03] [%depth 12] [%nodes 123] [%pv b0a2]}";
+        let r = parse(&format!("1. H2-E2 (1. B0-A2 {note}) H9-G7 {note} 2. B0-A2 *")).unwrap();
+        assert_eq!(r.analyses.len(), 1);
+        assert_eq!(r.analyses[&2].score, Some(Score::Cp(-3)));
+        assert_eq!(r.moves.len(), 3);
+    }
+
     #[test]
     fn comments_variations_and_bom() {
         let r = parse("\u{feff}[Event \"中国象棋\"]\r\n1.炮二平五 {评注\n第二行} (1. 马二进三) 马８进７ ;说明\n*").unwrap();

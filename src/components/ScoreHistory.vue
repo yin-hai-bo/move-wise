@@ -12,7 +12,7 @@ const x = (index: number) => 20 + index * 16;
 const height = (value: number) => Math.abs(value) / history.value.limit * 32;
 
 function label(analysis: PositionAnalysis | undefined) {
-  if (!analysis) return "等待评分";
+  if (!analysis) return "暂无评分";
   return scoreOutcome(analysis) ?? (analysis.score ? scoreText(analysis.score) : "暂无评分");
 }
 

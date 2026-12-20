@@ -61,7 +61,7 @@ async function requestAnalysis(revision: number) {
   if (!active || !state) return;
   const request = ++analysisRequest;
   analysisError.value = "";
-  if (analyses.value.some(item => item.revision === revision)) { analysisBusy.value = false; return; }
+  if (revision <= loadedThrough || analyses.value.some(item => item.revision === revision)) { analysisBusy.value = false; return; }
   analysisBusy.value = true;
   try {
     const result = await invoke<PositionAnalysis[]>("game_analyze", { gameId: state.game_id, revision });
@@ -142,6 +142,7 @@ async function undoMove() {
       return;
     }
     positions.value = positions.value.filter(position => position.revision < next.revision).map(position => ({ ...position, game_id: next.game_id }));
+    loadedThrough = Math.min(loadedThrough, next.revision);
     analyses.value = analyses.value.filter(analysis => analysis.revision <= next.revision).map(analysis => ({ ...analysis, game_id: next.game_id }));
     preview.value = null;
     selected.value = null;
@@ -170,6 +171,7 @@ async function startGame() {
       return;
     }
     positions.value = [];
+    loadedThrough = -1;
     analyses.value = [];
     acceptSnapshot(state);
     await engineTurn();
@@ -179,11 +181,13 @@ async function startGame() {
     if (active) busy.value = false;
   }
 }
+let loadedThrough = -1;
 async function restore(loaded: LoadedGame) {
   const state = loaded.history[loaded.history.length - 1];
   options.value = { side: state.player_side, difficulty: loaded.difficulty ?? "入门", loaded };
   positions.value = loaded.history.slice(0, -1);
-  analyses.value = [];
+  loadedThrough = state.revision;
+  analyses.value = loaded.analyses;
   preview.value = null;
   error.value = loaded.unknown ? "原难度无法识别，请在续弈时重新选择。" : "";
   acceptSnapshot(state);

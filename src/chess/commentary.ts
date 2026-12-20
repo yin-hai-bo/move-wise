@@ -41,7 +41,7 @@ export function describeMove(before: string, movement: string, after: Pick<Analy
 }
 
 export function scoreView(analysis: PositionAnalysis | undefined) {
-  if (!analysis) return { text: "—", label: "等待分析", percent: 50 };
+  if (!analysis) return { text: "—", label: "暂无评分", percent: 50 };
   if (analysis.result !== "ongoing") {
     if (analysis.result === "draw") return { text: "和", label: "本局和棋", percent: 50 };
     const won = analysis.result === `${analysis.player_side}_win`;

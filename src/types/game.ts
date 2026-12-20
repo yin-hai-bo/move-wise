@@ -4,6 +4,7 @@ export type Difficulty = typeof difficultyLevels[number];
 
 export interface LoadedGame {
   history: GameSnapshot[];
+  analyses: PositionAnalysis[];
   name: string;
   difficulty: Difficulty | null;
   review: boolean;

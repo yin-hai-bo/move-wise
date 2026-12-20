@@ -1,6 +1,6 @@
 use crate::engine::{self, Difficulty, Evaluation, Score, SearchControl};
 use crate::{
-    pgn::{self, Record},
+    pgn::{self, Record, SavedAnalysis},
     saves,
 };
 use serde::{Deserialize, Serialize};
@@ -110,6 +110,13 @@ pub struct PositionAnalysis {
     depth: u32,
     nodes: u64,
     line: Vec<AnalysisStep>,
+}
+
+fn red_or_player(score: &Option<Score>, side: Side) -> Option<Score> {
+    match side {
+        Side::Red => score.clone(),
+        Side::Black => score.as_ref().map(Score::reversed),
+    }
 }
 
 pub struct AnalysisRequest {
@@ -222,6 +229,7 @@ pub struct SaveStatus {
 #[derive(Serialize)]
 pub struct Loaded {
     history: Vec<GameSnapshot>,
+    analyses: Vec<PositionAnalysis>,
     name: String,
     difficulty: Option<Difficulty>,
     review: bool,
@@ -242,6 +250,7 @@ pub struct GameService {
     thinking: bool,
     analysis_control: Arc<SearchControl>,
     analyses: BTreeMap<usize, PositionAnalysis>,
+    loaded_through: Option<usize>,
     replies: Option<EngineReplies>,
 }
 
@@ -260,6 +269,7 @@ impl GameService {
             thinking: false,
             analysis_control: Arc::new(SearchControl::default()),
             analyses: BTreeMap::new(),
+            loaded_through: None,
             replies: None,
         }
     }
@@ -313,6 +323,23 @@ impl GameService {
         }
     }
 
+    fn saved_analyses(&self, through: usize) -> BTreeMap<usize, SavedAnalysis> {
+        self.analyses
+            .range(..=through)
+            .map(|(&ply, a)| {
+                (
+                    ply,
+                    SavedAnalysis {
+                        score: red_or_player(&a.score, a.snapshot.player_side),
+                        depth: a.depth,
+                        nodes: a.nodes,
+                        pv: a.line.iter().map(|step| step.movement.clone()).collect(),
+                    },
+                )
+            })
+            .collect()
+    }
+
     pub fn save_game(&mut self, dir: &Path, id: u64, name: Option<String>) -> Result<SaveStatus, String> {
         let g = self
             .current
@@ -336,6 +363,7 @@ impl GameService {
             result: g.position.result.clone(),
             format: "ICCS".into(),
             moves: g.moves.clone(),
+            analyses: self.saved_analyses(g.revision),
         };
         let path = saves::write(dir, path, &mut r)?;
         self.saved = Some((path, r));
@@ -387,12 +415,28 @@ impl GameService {
         self.next_id += 1;
         self.cancelled = Arc::new(SearchControl::default());
         self.current = history.last().cloned();
+        self.loaded_through = self.current.as_ref().map(|g| g.revision);
+        for (ply, a) in r.analyses {
+            let snapshot = &history[ply];
+            let line = self.analysis_line(snapshot, a.pv).unwrap_or_default();
+            self.analyses.insert(
+                ply,
+                PositionAnalysis {
+                    snapshot: snapshot.clone(),
+                    score: red_or_player(&a.score, snapshot.player_side),
+                    depth: a.depth,
+                    nodes: a.nodes,
+                    line,
+                },
+            );
+        }
         self.saved = saved;
         self.review = !r.native || r.difficulty.is_none();
         self.difficulty = r.difficulty.unwrap_or(Difficulty::Beginner);
         self.date = r.date;
         Loaded {
             history,
+            analyses: self.analyses.values().cloned().collect(),
             name: r.name,
             difficulty: r.difficulty,
             review: self.review,
@@ -420,6 +464,7 @@ impl GameService {
             result: GameResult::Ongoing,
             format: "ICCS".into(),
             moves: g.moves[..ply].to_vec(),
+            analyses: self.saved_analyses(ply),
         };
         let history = self.replay(&r)?;
         if history.last().unwrap().position.result != GameResult::Ongoing {
@@ -478,6 +523,7 @@ impl GameService {
             moves,
             position,
         };
+        self.loaded_through = self.loaded_through.map(|ply| ply.min(snapshot.revision));
         self.analyses.retain(|ply, analysis| {
             analysis.snapshot.game_id = snapshot.game_id;
             *ply <= snapshot.revision
@@ -618,7 +664,7 @@ impl GameService {
         for ply in revision.saturating_sub(2)..=revision {
             if let Some(analysis) = self.analyses.get(&ply) {
                 cached.push(analysis.clone());
-            } else {
+            } else if self.loaded_through.is_none_or(|last| ply > last) {
                 let moves = current.moves[..ply].to_vec();
                 let position = self.query(&moves)?;
                 positions.push(GameSnapshot {
@@ -637,6 +683,32 @@ impl GameService {
             positions,
             cached,
         })
+    }
+
+    fn analysis_line(&mut self, snapshot: &GameSnapshot, pv: Vec<String>) -> Result<Vec<AnalysisStep>, String> {
+        let mut line = Vec::new();
+        let mut moves = snapshot.moves.clone();
+        let mut position = snapshot.position.clone();
+        for movement in pv.into_iter().take(5) {
+            if position.result != GameResult::Ongoing {
+                break;
+            }
+            if !position.legal_moves.contains(&movement) {
+                if line.is_empty() {
+                    return Err("引擎分析的首着不合法。".into());
+                }
+                break;
+            }
+            moves.push(movement.clone());
+            position = self.query(&moves)?;
+            line.push(AnalysisStep {
+                movement,
+                fen: position.fen.clone(),
+                in_check: position.in_check,
+                result: position.result.clone(),
+            });
+        }
+        Ok(line)
     }
 
     pub fn finish_analysis(
@@ -663,27 +735,7 @@ impl GameService {
                 } else {
                     evaluation.score.reversed()
                 };
-                let mut moves = snapshot.moves.clone();
-                let mut position = snapshot.position.clone();
-                for movement in evaluation.pv.into_iter().take(5) {
-                    if position.result != GameResult::Ongoing {
-                        break;
-                    }
-                    if !position.legal_moves.contains(&movement) {
-                        if line.is_empty() {
-                            return Err("引擎分析的首着不合法。".into());
-                        }
-                        break;
-                    }
-                    moves.push(movement.clone());
-                    position = self.query(&moves)?;
-                    line.push(AnalysisStep {
-                        movement,
-                        fen: position.fen.clone(),
-                        in_check: position.in_check,
-                        result: position.result.clone(),
-                    });
-                }
+                line = self.analysis_line(&snapshot, evaluation.pv)?;
                 if line.is_empty() {
                     return Err("引擎分析没有可用的变化线。".into());
                 }
@@ -713,6 +765,7 @@ impl GameService {
         self.cancelled.cancel();
         self.analysis_control.cancel();
         self.analyses.clear();
+        self.loaded_through = None;
         self.replies = None;
         self.current = None;
         self.thinking = false;
@@ -835,6 +888,66 @@ mod tests {
     }
 
     #[cfg(windows)]
+    #[test]
+    fn saved_analysis_follows_the_position_and_player_side() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut service = service();
+        let start = service.new_game(Side::Black, Difficulty::Intermediate).unwrap();
+        let first = service.apply_move("h2e2".into()).unwrap();
+        let request = service.prepare_analysis(start.game_id, 1).unwrap();
+        let eval = |score, movement: &str| {
+            Some(Evaluation {
+                score,
+                depth: 18,
+                nodes: 456,
+                pv: vec![movement.into()],
+            })
+        };
+        service
+            .finish_analysis(request, Ok(vec![eval(Score::Cp(-35), "h2e2"), eval(Score::Mate(3), "h9g7")]))
+            .unwrap();
+        service.apply_move("h9g7".into()).unwrap();
+        service.save_game(dir.path(), first.game_id, Some("评分".into())).unwrap();
+        let path = dir.path().join("评分.pgn");
+        let loaded = service.load(path).unwrap();
+        assert_eq!(loaded.analyses.len(), 2);
+        assert_eq!(loaded.analyses[1].snapshot.game_id, loaded.history[1].game_id);
+        assert_eq!(service.analyses[&0].score, Some(Score::Cp(35)));
+        let a = &service.analyses[&1];
+        assert_eq!(a.score, Some(Score::Mate(3)));
+        assert_eq!((a.depth, a.nodes), (18, 456));
+        assert_eq!(a.line[0].fen, loaded.history[2].position.fen);
+        let id = loaded.history[2].game_id;
+        assert!(service.prepare_analysis(id, 2).unwrap().positions.is_empty());
+        let branch = service.branch(id, 1, Side::Red, Difficulty::Beginner).unwrap();
+        assert_eq!(service.analyses[&0].score, Some(Score::Cp(-35)));
+        assert_eq!(service.analyses[&1].score, Some(Score::Mate(-3)));
+        assert_eq!(service.analyses[&1].snapshot.game_id, branch.history[1].game_id);
+        let opening = service
+            .branch(branch.history[1].game_id, 0, Side::Red, Difficulty::Beginner)
+            .unwrap();
+        assert_eq!(opening.analyses.len(), 1);
+    }
+
+    #[test]
+    fn unscored_history_stays_empty_but_replayed_moves_can_be_analyzed() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut service = service();
+        let start = service.new_game(Side::Red, Difficulty::Beginner).unwrap();
+        service.apply_move("h2e2".into()).unwrap();
+        service.apply_move("h9g7".into()).unwrap();
+        service.save_game(dir.path(), start.game_id, Some("无评分".into())).unwrap();
+        let loaded = service.load(dir.path().join("无评分.pgn")).unwrap();
+        assert!(loaded.analyses.is_empty());
+        let id = loaded.history[2].game_id;
+        assert!(service.prepare_analysis(id, 2).unwrap().positions.is_empty());
+        let undone = service.undo_move(id, 2).unwrap();
+        service.apply_move("h9g7".into()).unwrap();
+        let request = service.prepare_analysis(undone.game_id, 2).unwrap();
+        assert_eq!(request.positions.len(), 1);
+        assert_eq!(request.positions[0].revision, 2);
+    }
+
     #[test]
     fn save_requires_moves_and_records_the_current_game() {
         let dir = tempfile::tempdir().unwrap();
