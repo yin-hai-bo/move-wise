@@ -163,7 +163,12 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
         <path v-if="mark.x < 8" d="M5-13V-5H13 M5 13V5H13" />
       </g>
     </g>
-    <g class="river-text" text-anchor="middle"><text x="158" y="316">楚 河</text><text x="382" y="316">漢 界</text></g>
+    <g class="river-text" text-anchor="middle" dominant-baseline="central">
+      <text transform="translate(130 305.5) rotate(-90)">楚</text>
+      <text transform="translate(186 305.5) rotate(-90)">河</text>
+      <text transform="translate(354 305.5) rotate(90)">界</text>
+      <text transform="translate(410 305.5) rotate(90)">漢</text>
+    </g>
     <g class="file-labels" text-anchor="middle">
       <text v-for="(file, i) in (side === 'red' ? blackFiles : redFiles)" :key="`top-${i}`" :x="46 + i * 56" y="32">{{ file }}</text>
       <text v-for="(file, i) in (side === 'red' ? redFiles : blackFiles)" :key="`bottom-${i}`" :x="46 + i * 56" y="583">{{ file }}</text>
@@ -193,7 +198,7 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
 .chess-piece { pointer-events: none; }
 .outer-line { fill: none; stroke: #725c3d; stroke-width: 2; }
 .grid-lines { fill: none; stroke: #826b46; stroke-width: 1; }
-.river-text { fill: #78613f; font: 25px "KaiTi", "STKaiti", serif; letter-spacing: 8px; }
+.river-text { fill: #78613f; font: 25px "KaiTi", "STKaiti", serif; }
 .file-labels { fill: #725b3b; font: 13px "Microsoft YaHei", sans-serif; }
 .piece-outline { fill: none; stroke: currentColor; stroke-width: .9; }
 .chess-piece text { fill: currentColor; font: 32px "KaiTi", "STKaiti", "SimSun", serif; }

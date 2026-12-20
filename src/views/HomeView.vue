@@ -89,7 +89,12 @@ async function openGitHub(event: MouseEvent) {
               <path v-for="col in 9" :key="`v${col}`" :d="`M ${42 + (col - 1) * 52} 46 V 254 M ${42 + (col - 1) * 52} 306 V 514`" />
               <path d="M42 254V306 M458 254V306 M198 46L302 150 M302 46L198 150 M198 410L302 514 M302 410L198 514" /><rect x="36" y="40" width="428" height="480" fill="none" />
             </g>
-            <g class="river"><text x="125" y="289">楚 河</text><text x="325" y="289">漢 界</text></g>
+            <g class="river" text-anchor="middle" dominant-baseline="central">
+              <text transform="translate(120 280) rotate(-90)">楚</text>
+              <text transform="translate(172 280) rotate(-90)">河</text>
+              <text transform="translate(328 280) rotate(90)">界</text>
+              <text transform="translate(380 280) rotate(90)">漢</text>
+            </g>
             <path class="move-path" d="M406 410 H302" /><path class="move-tip" d="m312 403-12 7 12 7" /><circle class="move-target" cx="302" cy="410" r="18" />
             <g v-for="piece in pieces" :key="`${piece.x}-${piece.y}`" :transform="`translate(${42 + piece.x * 52}, ${46 + piece.y * 52})`" filter="url(#shadow)">
               <circle r="23" :fill="piece.red ? 'url(#piece-red)' : 'url(#piece-dark)'" :class="piece.red ? 'piece-red' : 'piece-dark'" /><circle r="19" fill="none" :class="piece.red ? 'piece-ring-red' : 'piece-ring-dark'" /><text text-anchor="middle" dominant-baseline="central" :class="piece.red ? 'piece-text-red' : 'piece-text-dark'">{{ piece.text }}</text>
