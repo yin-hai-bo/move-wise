@@ -27,6 +27,7 @@ chrono = "0.4"
 regex = "1"
 tempfile = "3"
 rfd = "0.15"
+trash = "5"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

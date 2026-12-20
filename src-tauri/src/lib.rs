@@ -152,6 +152,23 @@ async fn game_status(state: tauri::State<'_, GameState>) -> Result<game::SaveSta
 }
 
 #[tauri::command]
+async fn game_preview_save(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, GameState>,
+    file: String,
+    modified: u64,
+) -> Result<GameSnapshot, String> {
+    let dir = saves::directory(&app)?;
+    let service = Arc::clone(&state.0);
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = saves::checked_save_path(&dir, &file, modified)?;
+        service.lock().map_err(|_| "棋局状态不可用。")?.preview_save(&path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 async fn game_load(app: tauri::AppHandle, state: tauri::State<'_, GameState>, file: Option<String>) -> Result<Option<game::Loaded>, String> {
     let path = if let Some(file) = file {
         if std::path::Path::new(&file).file_name() != Some(file.as_ref()) {
@@ -300,8 +317,10 @@ pub fn run() {
             game_save,
             game_status,
             game_load,
+            game_preview_save,
             game_continue_from,
             saves::game_list_saves,
+            saves::game_delete_save,
             saves::select_directory,
             game_end
         ])

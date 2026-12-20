@@ -370,6 +370,10 @@ impl GameService {
         Ok(self.status())
     }
 
+    pub fn preview_save(&mut self, path: &Path) -> Result<GameSnapshot, String> {
+        self.replay(&saves::read(path)?)?.pop().ok_or_else(|| "棋谱为空。".into())
+    }
+
     pub fn load(&mut self, path: PathBuf) -> Result<Loaded, String> {
         let mut record = saves::read(&path)?;
         let history = self.replay(&record)?;
@@ -814,8 +818,14 @@ mod tests {
                 }
             );
             std::fs::write(&path, &source).unwrap();
+            let active_id = service.current.as_ref().map(|g| g.game_id);
+            let preview = service.preview_save(&path).unwrap();
+            assert_eq!(service.current.as_ref().map(|g| g.game_id), active_id);
             let loaded = service.load(path.clone()).unwrap();
             let end = &loaded.history[3];
+            assert_eq!(preview.position.fen, end.position.fen);
+            assert_eq!(preview.moves, end.moves);
+            assert_eq!(preview.player_side, end.player_side);
             assert_eq!(end.moves, ["h2e2", "h9g7", "h0g2"]);
             assert_eq!(end.position.result, GameResult::RedWin);
             assert!(loaded.review && !loaded.linked);

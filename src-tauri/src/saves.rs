@@ -108,6 +108,37 @@ struct Entry {
     detail: String,
 }
 
+fn modified_ms(metadata: &fs::Metadata) -> Option<u64> {
+    Some(metadata.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64)
+}
+
+pub fn checked_save_path(dir: &Path, file: &str, modified: u64) -> Result<PathBuf, String> {
+    let name = Path::new(file);
+    if name.file_name() != Some(file.as_ref()) || file.contains(':') || !name.extension().is_some_and(|s| s.eq_ignore_ascii_case("pgn")) {
+        return Err("无效的存档文件名。".into());
+    }
+    let path = dir.join(name);
+    let metadata = path.symlink_metadata().map_err(|e| format!("无法访问存档：{e}"))?;
+    if !metadata.is_file() || modified_ms(&metadata) != Some(modified) {
+        return Err("存档已变化，请重新打开存档列表后再试。".into());
+    }
+    Ok(path)
+}
+
+#[tauri::command]
+pub async fn game_delete_save(app: tauri::AppHandle, folder: PathBuf, file: String, modified: u64) -> Result<(), String> {
+    let dir = directory(&app)?;
+    if dir != folder {
+        return Err("存盘目录已变化，请重新打开存档列表。".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let path = checked_save_path(&dir, &file, modified)?;
+        trash::delete(path).map_err(|e| format!("无法将存档移入回收站：{e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 pub async fn game_list_saves(app: tauri::AppHandle) -> Result<Library, String> {
     let directory = directory(&app)?;
@@ -119,12 +150,7 @@ pub async fn game_list_saves(app: tauri::AppHandle) -> Result<Library, String> {
                 if !path.extension().is_some_and(|s| s.eq_ignore_ascii_case("pgn")) || !path.is_file() {
                     continue;
                 }
-                let modified = item
-                    .metadata()
-                    .and_then(|m| m.modified())
-                    .ok()
-                    .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                    .map_or(0, |t| t.as_millis() as u64);
+                let modified = item.metadata().ok().and_then(|m| modified_ms(&m)).unwrap_or(0);
                 let file = item.file_name().to_string_lossy().into_owned();
                 let (name, plies, detail) = match read(&path) {
                     Ok(r) => {
@@ -168,6 +194,31 @@ pub async fn game_list_saves(app: tauri::AppHandle) -> Result<Library, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn deletion_requires_an_unchanged_regular_pgn_in_the_save_directory() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let path = dir.join("练习.PGN");
+        fs::write(&path, "1. 炮二平五 *").unwrap();
+        let modified = modified_ms(&path.metadata().unwrap()).unwrap();
+        assert_eq!(checked_save_path(dir, "练习.PGN", modified).unwrap(), path);
+        assert!(checked_save_path(dir, "练习.PGN", modified + 1).is_err());
+        fs::create_dir(dir.join("folder.pgn")).unwrap();
+        fs::write(dir.join("other.txt"), "").unwrap();
+        for file in [
+            "./练习.PGN",
+            "../练习.PGN",
+            path.to_str().unwrap(),
+            "folder.pgn",
+            "other.txt",
+            "missing.pgn",
+            "x:y.pgn",
+        ] {
+            assert!(checked_save_path(dir, file, modified).is_err());
+        }
+        assert!(path.exists());
+    }
+
     #[test]
     fn rejects_paths_and_device_names_before_creating_files() {
         let dir = tempfile::tempdir().unwrap();
