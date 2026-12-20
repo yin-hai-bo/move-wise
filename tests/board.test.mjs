@@ -1,6 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { displayPoint, finishReason, moveAtPoint, moveSound, piecesFromFen, selectPiece, squareAtPoint, START_FEN } from "../src/chess/board.ts";
+import { replyArrows, displayPoint, finishReason, moveAtPoint, moveSound, piecesFromFen, selectPiece, squareAtPoint, START_FEN } from "../src/chess/board.ts";
+
+test("reply arrows keep button order, separate shared routes and rotate with the board", () => {
+  const moves = ["a0a1", "a0a2", "b0c2"];
+  const red = replyArrows(moves, "red");
+  const black = replyArrows(moves, "black");
+  assert.deepEqual(red.map(arrow => arrow.move), moves);
+  assert.notEqual(red[0].x, red[1].x);
+  red.forEach((arrow, i) => {
+    assert.equal(Math.round(arrow.x + black[i].x), 540);
+    assert.equal(Math.round(arrow.y + black[i].y), 611);
+  });
+  assert.equal(replyArrows(["a0a1"], "red")[0].x, 46);
+  assert.deepEqual(replyArrows([], "red"), []);
+});
 
 test("undo replays the original move sound despite a new game ID, unlike loading a different game", () => {
   const restored = { game_id: 2, revision: 0, fen: START_FEN };

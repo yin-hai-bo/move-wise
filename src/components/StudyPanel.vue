@@ -216,7 +216,7 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
       <p v-if="!replyChoices.length" class="muted">{{ busy ? '皮卡鱼正在搜索不同应手…' : '候选尚未就绪，请重试。' }}</p>
       <div v-else class="reply-options">
         <button v-for="(choice, index) in replyChoices" :key="choice.movement" class="reply-option" :class="{ previewing: hoveredReply === choice.movement }" :disabled="busy" @mouseenter="previewReply(choice.movement)" @mouseleave="hoveredReply = null" @focus="previewReply(choice.movement)" @blur="hoveredReply = null" @click="chooseReply(choice.movement)">
-          <span><strong>{{ replyLabel(choice.movement) }}</strong><small>{{ index === 0 ? '引擎首选 · ' : '' }}深度 {{ choice.depth }}</small></span><span class="reply-score">{{ scoreText(choice.score) }}</span>
+          <span><strong>{{ index + 1 }}. {{ replyLabel(choice.movement) }}</strong><small>{{ index === 0 ? '引擎首选 · ' : '' }}深度 {{ choice.depth }}</small></span><span class="reply-score">{{ scoreText(choice.score) }}</span>
         </button>
         <p v-if="replyChoices.length === 1" class="reply-caption">{{ snapshot?.legal_moves.length === 1 ? '当前仅有一条合法应手。' : '本次搜索得到一条已评分候选。' }}</p>
       </div>

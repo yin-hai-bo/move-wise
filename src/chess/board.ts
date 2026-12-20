@@ -54,6 +54,24 @@ export function piecesFromFen(fen: string): BoardPiece[] {
   });
 }
 
+export function replyArrows(moves: string[], side: Side) {
+  return moves.map((move, index) => {
+    const from = displayPoint(move.slice(0, 2), side);
+    const to = displayPoint(move.slice(2), side);
+    const angle = Math.atan2(to.y - from.y, to.x - from.x);
+    const length = Math.hypot(to.x - from.x, to.y - from.y);
+    // Separate overlapping rook and cannon routes along the same file or rank.
+    const offset = (index - (moves.length - 1) / 2) * 10;
+    return {
+      move,
+      transform: `translate(${from.x} ${from.y}) rotate(${angle * 180 / Math.PI}) translate(0 ${offset})`,
+      path: `M22 -3 H${length - 16} v-5 l14 8 -14 8 v-5 H22 Z`,
+      x: to.x - 24 * Math.cos(angle) - offset * Math.sin(angle),
+      y: to.y - 24 * Math.sin(angle) + offset * Math.cos(angle),
+    };
+  });
+}
+
 export function displayPoint(square: string, side: Side) {
   const file = square.charCodeAt(0) - 97;
   const rank = Number(square[1]);

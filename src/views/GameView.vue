@@ -5,7 +5,7 @@ import GameFiles from "../components/GameFiles.vue";
 import ChessBoard from "../components/ChessBoard.vue";
 import FinishEffect from "../components/FinishEffect.vue";
 import StudyPanel from "../components/StudyPanel.vue";
-import { finishReason, type FinishReason, moveSound, piecesFromFen, selectPiece, START_FEN } from "../chess/board";
+import { replyArrows, finishReason, type FinishReason, moveSound, piecesFromFen, selectPiece, START_FEN } from "../chess/board";
 import { playDeniedSound, playMoveSound } from "../audio/feedback";
 import type { BoardPreview, EngineReplies, GameOptions, LoadedGame, GameSnapshot, PositionAnalysis } from "../types/game";
 
@@ -27,6 +27,14 @@ defineExpose({ exit: () => {
 const positions = ref<GameSnapshot[]>([]);
 const analyses = ref<PositionAnalysis[]>([]);
 const candidates = ref<EngineReplies | null>(null);
+const arrows = computed(() => {
+  const replies = candidates.value;
+  const state = snapshot.value;
+  if (!replies || !state || busy.value || reviewing.value || state.result !== "ongoing" ||
+      state.turn === options.value.side || replies.game_id !== state.game_id || replies.revision !== state.revision ||
+      (preview.value && preview.value.readOnly !== false)) return [];
+  return replyArrows(replies.choices.map(choice => choice.movement), options.value.side);
+});
 const analysisBusy = ref(false);
 const analysisError = ref("");
 let analysisRequest = 0;
@@ -276,7 +284,16 @@ async function makeMove(movement: string, dragged = false) {
     <div class="game-layout">
       <section class="board-area" aria-label="对弈棋盘">
         <div v-if="preview?.label" class="board-preview-label" aria-live="polite">{{ preview.label }}<span>{{ preview.readOnly === false ? '可继续行棋' : '仅供查看' }}</span></div>
-        <ChessBoard ref="board" :side="preview?.side ?? options.side" :move-side="snapshot?.turn ?? options.side" :fen="preview?.fen ?? snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="canPlay ? snapshot?.legal_moves ?? [] : []" :interactive="canPlay" :last-move="preview ? preview.lastMove : lastMove" :annotation-move="preview?.arrow" :marked-squares="preview?.marks" @square-click="selectSquare" @piece-drop="dropPiece">
+        <ChessBoard ref="board" :side="preview?.side ?? options.side" :move-side="snapshot?.turn ?? options.side" :fen="preview?.fen ?? snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="canPlay ? snapshot?.legal_moves ?? [] : []" :interactive="canPlay" :last-move="preview ? preview.lastMove : lastMove" :annotation-move="arrows.length ? undefined : preview?.arrow" :marked-squares="preview?.marks" @square-click="selectSquare" @piece-drop="dropPiece">
+          <g pointer-events="none" aria-hidden="true">
+            <g v-for="(arrow, index) in arrows" :key="arrow.move"
+              :opacity="preview?.arrow && preview.arrow !== arrow.move ? 0.28 : 1"
+              :fill="['#16675e', '#315a99', '#90451d'][index]">
+              <path :transform="arrow.transform" :d="arrow.path" stroke="#fff1d4" stroke-width="1" />
+              <circle :cx="arrow.x" :cy="arrow.y" r="9" stroke="#fff1d4" stroke-width="1.5" />
+              <text :x="arrow.x" :y="arrow.y" text-anchor="middle" dominant-baseline="central" fill="white" font-size="13" font-weight="bold">{{ index + 1 }}</text>
+            </g>
+          </g>
           <FinishEffect v-if="finish" :reason="finish" @done="finish = null" />
         </ChessBoard>
         <div id="board-evaluation" />
