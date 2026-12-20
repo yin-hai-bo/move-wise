@@ -18,6 +18,10 @@ export function scoreHistory(snapshot: GameSnapshot | null, analyses: PositionAn
     const outcome = scoreOutcome(analysis);
     return { revision, analysis, outcome, value: !outcome && analysis?.score?.kind === "cp" ? analysis.score.value / 100 : null };
   });
+  // 连续相同的结果只在最后一步标注，悬停仍显示每步的原始评分。
+  for (const [index, point] of points.entries()) {
+    if (point.outcome === points[index + 1]?.outcome) point.outcome = null;
+  }
   const limit = Math.max(0.01, ...points.map(point => Math.abs(point.value ?? 0)));
   return { points, limit };
 }

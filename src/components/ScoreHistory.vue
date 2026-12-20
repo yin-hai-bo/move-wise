@@ -32,7 +32,7 @@ watch(() => props.snapshot?.revision, async () => {
           <title>第 {{ point.revision }} 步 · {{ point.revision % 2 ? '红方' : '黑方' }}落子后：{{ label(point.analysis) }}</title>
           <rect v-if="point.value !== null && point.value !== 0" :x="x(index) - 5" :y="point.value > 0 ? 42 - height(point.value) : 42" width="10" :height="height(point.value)" :class="point.value > 0 ? 'positive' : 'negative'" />
           <text v-else-if="point.outcome" :x="x(index)" :y="point.outcome === '失败' ? 65 : 25" class="outcome">{{ point.outcome }}</text>
-          <line v-else :x1="x(index) - 3" :x2="x(index) + 3" y1="42" y2="42" :class="point.value === 0 ? 'neutral' : 'pending'" />
+          <line v-else-if="!scoreOutcome(point.analysis)" :x1="x(index) - 3" :x2="x(index) + 3" y1="42" y2="42" :class="point.value === 0 ? 'neutral' : 'pending'" />
           <circle v-if="point.revision === revision" :cx="x(index)" cy="82" r="2" class="selection" />
           <text v-if="index === 0 || point.revision % 10 === 0 || index === history.points.length - 1" :x="x(index)" y="96" class="step-label">{{ point.revision }}</text>
         </g>

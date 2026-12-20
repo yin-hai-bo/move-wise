@@ -5,6 +5,22 @@ import { scoreHistory, scoreOutcome } from "../src/chess/scoreHistory.ts";
 const snapshot = { game_id: 1, player_side: "black", revision: 3 };
 const analysis = (revision, value, overrides = {}) => ({ ...snapshot, revision, score: { kind: "cp", value }, ...overrides });
 
+test("a forced win followed by checkmate labels only the final move", () => {
+  const mate = analysis(1, 0, { score: { kind: "mate", value: 1 } });
+  const win = analysis(2, 0, { result: "black_win", score: null });
+  const { points } = scoreHistory({ ...snapshot, revision: 2 }, [mate, win]);
+  assert.deepEqual(points.map(point => point.outcome), [null, "胜利"]);
+  assert.equal(scoreOutcome(points[0].analysis), "胜利");
+});
+
+test("only consecutive identical outcomes collapse, even when analysis arrives late", () => {
+  const mate = revision => analysis(revision, 0, { score: { kind: "mate", value: -1 } });
+  const labels = items => scoreHistory(snapshot, items).points.map(point => point.outcome);
+  assert.deepEqual(labels([mate(1), mate(3)]), ["失败", null, "失败"]);
+  assert.deepEqual(labels([mate(1), mate(3), mate(2)]), [null, null, "失败"]);
+  assert.deepEqual(labels([mate(1), analysis(2, 0, { result: "draw" })]), ["失败", "和棋", null]);
+});
+
 test("each half-move gets a chronological slot and retains the player's score perspective", () => {
   const result = scoreHistory(snapshot, [analysis(3, -230), analysis(0, 10), analysis(1, 120), analysis(2, 0)]);
   assert.deepEqual(result.points.map(point => [point.revision, point.value]), [[1, 1.2], [2, 0], [3, -2.3]]);
