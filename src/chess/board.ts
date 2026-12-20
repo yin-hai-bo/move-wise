@@ -10,8 +10,22 @@ export interface BoardPiece {
 
 export type FinishReason = "checkmate" | "stalemate";
 
+function isNewMove(previous: GameSnapshot | null, current: GameSnapshot): previous is GameSnapshot {
+  return previous !== null && previous.game_id === current.game_id && previous.revision + 1 === current.revision;
+}
+
+export function moveSound(previous: GameSnapshot | null, current: GameSnapshot, direction: "forward" | "undo" = "forward") {
+  if (!previous) return null;
+  const undo = direction === "undo";
+  if (undo ? previous.revision !== current.revision + 1 : !isNewMove(previous, current)) return null;
+  const before = undo ? current : previous;
+  const after = undo ? previous : current;
+  const target = after.moves[after.revision - 1]!.slice(2);
+  return piecesFromFen(before.fen).some(piece => piece.square === target) ? "capture" : "move";
+}
+
 export function finishReason(previous: GameSnapshot | null, current: GameSnapshot): FinishReason | null {
-  if (!previous || previous.game_id !== current.game_id || previous.revision + 1 !== current.revision) return null;
+  if (!isNewMove(previous, current)) return null;
   return current.reason === "checkmate" || current.reason === "stalemate" ? current.reason : null;
 }
 

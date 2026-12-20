@@ -70,18 +70,85 @@ async function playTone(kind: "denied" | "preview") {
   }
 }
 
-// 两次落点配合动画。用同一段采样调度，避免定时器造成节奏漂移。
-export function playFinishSound(reason: FinishReason) {
+function playBuffer(duration: number, render: (samples: Float32Array, rate: number) => void) {
   if (!level || typeof AudioContext === "undefined") return;
   try {
     const { context: audio, master } = getOutput();
-    const buffer = audio.createBuffer(1, Math.ceil(audio.sampleRate * 2), audio.sampleRate);
+    const buffer = audio.createBuffer(1, Math.ceil(audio.sampleRate * duration), audio.sampleRate);
+    render(buffer.getChannelData(0), audio.sampleRate);
+    const source = audio.createBufferSource();
+    source.buffer = buffer;
+    source.connect(master);
+    source.onended = () => source.disconnect();
+    if (audio.state === "suspended") void audio.resume().catch(() => source.disconnect());
+    source.start();
+    return () => source.stop();
+  } catch {
+    // 音频设备不可用时，棋局仍正常进行。
+  }
+}
+
+export function playMoveSound(kind: "move" | "capture") {
+  const capture = kind === "capture";
+  playBuffer(capture ? 0.29 : 0.075, (samples, rate) => {
+    if (!capture) {
+      // 棋子边缘先触板，几毫秒后底面贴实，棋盘的低频振动迅速衰减。
+      const settle = 0.005 + Math.random() * 0.003;
+      const damping = 1 - Math.exp(-2 * Math.PI * 3200 / rate);
+      let contact = 0;
+      for (let i = 0; i < samples.length; i++) {
+        const t = i / rate;
+        const dt = t - settle;
+        contact += damping * (Math.random() * 2 - 1 - contact);
+        samples[i] = 0.4 * contact * Math.exp(-580 * t);
+        if (dt < 0) continue;
+        const board = Math.sin(2 * Math.PI * 185 * dt) + 0.55 * Math.sin(2 * Math.PI * 507 * dt);
+        samples[i] += 0.58 * contact * Math.exp(-240 * dt) + 0.25 * board * Math.exp(-145 * dt);
+      }
+      return;
+    }
+
+    function knock(delay: number, frequency: number, gain: number) {
+      const start = Math.round(delay * rate);
+      for (let i = start; i < samples.length; i++) {
+        const t = (i - start) / rate;
+        const phase = 2 * Math.PI * frequency * t;
+        const click = (Math.random() * 2 - 1) * Math.exp(-420 * t);
+        const wood = Math.sin(phase) * Math.exp(-55 * t) + 0.55 * Math.sin(2.71 * phase) * Math.exp(-105 * t);
+        samples[i] += gain * (wood + 0.75 * click);
+      }
+    }
+
+    // 破风声在击中时骤停，低音快速下坠，随后是两声渐弱的碎裂声。
+    const hit = 0.045;
+    knock(hit, 355, 0.25);
+    knock(hit + 0.014, 1240, 0.14);
+    knock(hit + 0.039, 830, 0.08);
+    let wind = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const t = i / rate - hit;
+      const noise = Math.random() * 2 - 1;
+      if (t < 0) {
+        const rise = 1 + t / hit;
+        wind += (0.08 + 0.36 * rise) * (noise - wind);
+        samples[i] = 0.32 * wind * rise ** 2;
+      } else {
+        const impact = Math.sin(2 * Math.PI * (88 * t + 3.2 * (1 - Math.exp(-85 * t))));
+        const crack = noise * Math.exp(-145 * t);
+        samples[i] = Math.tanh(samples[i]! + 0.48 * impact * Math.exp(-29 * t) + 0.38 * crack);
+      }
+    }
+  });
+}
+
+// 两次落点配合动画。用同一段采样调度，避免定时器造成节奏漂移。
+export function playFinishSound(reason: FinishReason) {
+  return playBuffer(2, (samples, rate) => {
     const trapped = reason === "stalemate";
-    const samples = buffer.getChannelData(0);
     const tau = 2 * Math.PI;
     let low = 0;
     for (let i = 0; i < samples.length; i++) {
-      const time = i / audio.sampleRate;
+      const time = i / rate;
       const noise = Math.random() * 2 - 1;
       low += .15 * (noise - low);
       const stamp = time - (trapped ? .24 : .148);
@@ -103,14 +170,5 @@ export function playFinishSound(reason: FinishReason) {
           + ring * (trapped ? .13 * Math.exp(-3.5 * hit) : .085 * Math.exp(-5 * hit));
       }
     }
-    const source = audio.createBufferSource();
-    source.buffer = buffer;
-    source.connect(master);
-    source.onended = () => source.disconnect();
-    if (audio.state === "suspended") void audio.resume().catch(() => source.disconnect());
-    source.start();
-    return () => source.stop();
-  } catch {
-    // 静音或音频设备不可用时，动画仍正常播放。
-  }
+  });
 }

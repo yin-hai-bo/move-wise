@@ -1,6 +1,27 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { displayPoint, finishReason, moveAtPoint, piecesFromFen, selectPiece, squareAtPoint, START_FEN } from "../src/chess/board.ts";
+import { displayPoint, finishReason, moveAtPoint, moveSound, piecesFromFen, selectPiece, squareAtPoint, START_FEN } from "../src/chess/board.ts";
+
+test("undo replays the original move sound despite a new game ID, unlike loading a different game", () => {
+  const restored = { game_id: 2, revision: 0, fen: START_FEN };
+  const played = { game_id: 1, revision: 1, moves: ["h2e2"] };
+  assert.equal(moveSound(played, restored, "undo"), "move");
+  assert.equal(moveSound({ ...played, moves: ["h2h9"] }, restored, "undo"), "capture");
+  assert.equal(moveSound(played, restored), null);
+  assert.equal(moveSound(played, played, "undo"), null);
+});
+
+test("only new moves sound, with captures detected on the previous board", () => {
+  const before = { game_id: 1, revision: 0, fen: START_FEN };
+  const after = { game_id: 1, revision: 1, moves: ["h2e2"] };
+  assert.equal(moveSound(before, after), "move");
+  assert.equal(moveSound(before, { ...after, moves: ["h2h9"] }), "capture");
+  assert.equal(moveSound({ ...before, revision: 1 }, { ...after, revision: 2, moves: ["h2e2", "b7b0"] }), "capture");
+  assert.equal(moveSound(null, after), null);
+  assert.equal(moveSound(after, before), null);
+  assert.equal(moveSound(after, after), null);
+  assert.equal(moveSound(before, { ...after, game_id: 2 }), null);
+});
 
 test("only a new checkmate or stalemate triggers the corresponding board effect", () => {
   const before = { game_id: 1, revision: 14 };

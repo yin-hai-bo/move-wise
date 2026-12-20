@@ -5,13 +5,14 @@ import GameFiles from "../components/GameFiles.vue";
 import ChessBoard from "../components/ChessBoard.vue";
 import FinishEffect from "../components/FinishEffect.vue";
 import StudyPanel from "../components/StudyPanel.vue";
-import { finishReason, type FinishReason, piecesFromFen, selectPiece, START_FEN } from "../chess/board";
-import { playDeniedSound } from "../audio/feedback";
+import { finishReason, type FinishReason, moveSound, piecesFromFen, selectPiece, START_FEN } from "../chess/board";
+import { playDeniedSound, playMoveSound } from "../audio/feedback";
 import type { BoardPreview, EngineReplies, GameOptions, LoadedGame, GameSnapshot, PositionAnalysis } from "../types/game";
 
 const props = defineProps<{ options: GameOptions }>();
 const emit = defineEmits<{ back: [] }>();
 const files = ref<InstanceType<typeof GameFiles>>();
+const board = ref<InstanceType<typeof ChessBoard>>();
 const options = ref<GameOptions>(props.options);
 const reviewing = computed(() => !!options.value.loaded?.review);
 const selectedPosition = computed(() => positions.value[studyPanel.value?.historyPly ?? snapshot.value?.revision ?? 0]);
@@ -45,7 +46,9 @@ const turnText = computed(() => {
   return `${snapshot.value.turn === "red" ? "红方" : "黑方"}行棋${snapshot.value.in_check ? " · 将军" : ""}`;
 });
 
-function acceptSnapshot(state: GameSnapshot) {
+function acceptSnapshot(state: GameSnapshot, direction: "forward" | "undo" = "forward") {
+  const sound = moveSound(snapshot.value, state, direction);
+  if (sound) playMoveSound(sound);
   finish.value = finishReason(snapshot.value, state);
   candidates.value = null;
   analysisRequest++;
@@ -81,6 +84,12 @@ function showPreview(position: BoardPreview | null) {
   preview.value = position;
 }
 
+async function animateMove(movement: string) {
+  preview.value = null;
+  selected.value = movement.slice(0, 2);
+  await board.value?.animateMove(movement);
+}
+
 async function engineTurn() {
   const state = snapshot.value;
   if (!active || reviewing.value || !state || state.result !== "ongoing" || state.turn === options.value.side) return;
@@ -88,6 +97,7 @@ async function engineTurn() {
   error.value = "";
   try {
     const next = await invoke<GameSnapshot>("game_engine_move", { gameId: state.game_id, revision: state.revision });
+    if (active) await animateMove(next.moves[next.revision - 1]!);
     if (active) acceptSnapshot(next);
   } catch (cause) {
     if (active) error.value = cause instanceof Error ? cause.message : String(cause);
@@ -119,6 +129,7 @@ async function chooseReply(movement: string) {
   error.value = "";
   try {
     const next = await invoke<GameSnapshot>("game_choose_engine_move", { gameId: state.game_id, revision: state.revision, movement });
+    if (active) await animateMove(movement);
     if (active) acceptSnapshot(next);
   } catch (cause) {
     if (active) error.value = cause instanceof Error ? cause.message : String(cause);
@@ -137,6 +148,8 @@ async function undoMove() {
   error.value = "";
   try {
     const next = await invoke<GameSnapshot>("game_undo_move", { gameId: state.game_id, revision: state.revision });
+    const move = state.moves[state.revision - 1]!;
+    if (active) await animateMove(move.slice(2) + move.slice(0, 2));
     if (!active) {
       void invoke("game_end", { gameId: next.game_id }).catch(() => {});
       return;
@@ -146,7 +159,7 @@ async function undoMove() {
     analyses.value = analyses.value.filter(analysis => analysis.revision <= next.revision).map(analysis => ({ ...analysis, game_id: next.game_id }));
     preview.value = null;
     selected.value = null;
-    acceptSnapshot(next);
+    acceptSnapshot(next, "undo");
     await fetchReplies();
   } catch (cause) {
     if (active) error.value = cause instanceof Error ? cause.message : String(cause);
@@ -231,10 +244,10 @@ async function dropPiece(movement: string | null) {
     void playDeniedSound();
     return;
   }
-  await makeMove(movement);
+  await makeMove(movement, true);
 }
 
-async function makeMove(movement: string) {
+async function makeMove(movement: string, dragged = false) {
   const state = snapshot.value;
   if (!canPlay.value || !state || !state.legal_moves.includes(movement)) return;
   busy.value = true;
@@ -244,6 +257,7 @@ async function makeMove(movement: string) {
   error.value = "";
   try {
     const next = await invoke<GameSnapshot>("game_make_move", { gameId: state.game_id, revision: state.revision, movement });
+    if (active && !dragged) await animateMove(movement);
     if (active) {
       acceptSnapshot(next);
       selected.value = null;
@@ -262,7 +276,7 @@ async function makeMove(movement: string) {
     <div class="game-layout">
       <section class="board-area" aria-label="对弈棋盘">
         <div v-if="preview?.label" class="board-preview-label" aria-live="polite">{{ preview.label }}<span>{{ preview.readOnly === false ? '可继续行棋' : '仅供查看' }}</span></div>
-        <ChessBoard :side="preview?.side ?? options.side" :move-side="snapshot?.turn ?? options.side" :fen="preview?.fen ?? snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="canPlay ? snapshot?.legal_moves ?? [] : []" :interactive="canPlay" :last-move="preview ? preview.lastMove : lastMove" :annotation-move="preview?.arrow" :marked-squares="preview?.marks" @square-click="selectSquare" @piece-drop="dropPiece">
+        <ChessBoard ref="board" :side="preview?.side ?? options.side" :move-side="snapshot?.turn ?? options.side" :fen="preview?.fen ?? snapshot?.fen ?? START_FEN" :selected="selected" :legal-moves="canPlay ? snapshot?.legal_moves ?? [] : []" :interactive="canPlay" :last-move="preview ? preview.lastMove : lastMove" :annotation-move="preview?.arrow" :marked-squares="preview?.marks" @square-click="selectSquare" @piece-drop="dropPiece">
           <FinishEffect v-if="finish" :reason="finish" @done="finish = null" />
         </ChessBoard>
         <div id="board-evaluation" />

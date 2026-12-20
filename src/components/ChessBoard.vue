@@ -122,6 +122,20 @@ function pieceTransform(piece: { square: string; x: number; y: number }) {
   return `translate(${point.x}, ${point.y})`;
 }
 
+async function animateMove(movement: string) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  await nextTick();
+  const piece = board.value?.querySelector(".chess-piece.lifted");
+  if (!piece) return;
+  const frames = [movement.slice(0, 2), movement.slice(2)].map(square => {
+    const { x, y } = displayPoint(square, props.side);
+    return { transform: `translate(${x}px, ${y}px)` };
+  });
+  const animation = piece.animate(frames, { duration: 200, easing: "ease-in-out" });
+  await animation.finished.catch(() => {});
+}
+defineExpose({ animateMove });
+
 watch(() => [props.fen, props.side, props.moveSide, props.interactive], cancelDrag);
 onBeforeUnmount(clearDrag);
 const redFiles = ["九", "八", "七", "六", "五", "四", "三", "二", "一"];
