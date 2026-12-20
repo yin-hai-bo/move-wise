@@ -309,6 +309,7 @@ pub fn run() {
             is_debug_build,
             settings::load_settings,
             settings::save_settings,
+            settings::piece_fonts,
             set_study_panel_visible,
             game_new,
             game_make_move,

@@ -10,6 +10,7 @@ use tauri::Manager;
 pub struct Settings {
     sound_enabled: bool,
     sound_volume: u8,
+    piece_font: String,
 }
 
 impl Default for Settings {
@@ -17,6 +18,7 @@ impl Default for Settings {
         Self {
             sound_enabled: true,
             sound_volume: 100,
+            piece_font: String::new(),
         }
     }
 }
@@ -59,6 +61,59 @@ pub fn save_settings(app: tauri::AppHandle, settings: Settings) -> Result<(), St
     write(&path(&app)?, &settings)
 }
 
+#[tauri::command]
+pub async fn piece_fonts() -> Result<Vec<String>, String> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(|| installed_fonts().map_err(|e| e.to_string()))
+        .await
+        .map_err(|e| e.to_string())?;
+    #[cfg(not(windows))]
+    Ok(Vec::new())
+}
+
+#[cfg(windows)]
+fn installed_fonts() -> windows::core::Result<Vec<String>> {
+    use windows::{
+        Win32::Graphics::DirectWrite::*,
+        core::{BOOL, w},
+    };
+
+    // DirectWrite owns the font interfaces. GetString needs space for the terminating NUL.
+    unsafe {
+        let factory: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+        let mut collection = None;
+        factory.GetSystemFontCollection(&mut collection, true)?;
+        let collection = collection.ok_or_else(windows::core::Error::empty)?;
+        let mut fonts = Vec::new();
+        for i in 0..collection.GetFontFamilyCount() {
+            let Ok(family) = collection.GetFontFamily(i) else { continue };
+            let Ok(font) = family.GetFirstMatchingFont(DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL) else {
+                continue;
+            };
+            if !"帥仕相俥傌炮兵將士象車馬砲卒"
+                .chars()
+                .all(|c| font.HasCharacter(c as u32).is_ok_and(|found| found.as_bool()))
+            {
+                continue;
+            }
+            let names = family.GetFamilyNames()?;
+            let mut index = 0;
+            let mut found = BOOL::default();
+            names.FindLocaleName(w!("zh-cn"), &mut index, &mut found)?;
+            if !found.as_bool() {
+                index = 0;
+            }
+            let len = names.GetStringLength(index)? as usize;
+            let mut name = vec![0; len + 1];
+            names.GetString(index, &mut name)?;
+            fonts.push(String::from_utf16_lossy(&name[..len]));
+        }
+        fonts.sort();
+        fonts.dedup();
+        Ok(fonts)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,20 +127,22 @@ mod tests {
             read(&file).unwrap(),
             Settings {
                 sound_enabled: true,
-                sound_volume: 100
+                sound_volume: 100,
+                piece_font: String::new(),
             }
         );
         for (sound_enabled, sound_volume) in [(false, 37), (true, 0), (true, 100)] {
             let settings = Settings {
                 sound_enabled,
                 sound_volume,
+                piece_font: "宋体".into(),
             };
             write(&file, &settings).unwrap();
             assert_eq!(read(&file).unwrap(), settings);
             let json: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
             assert_eq!(
                 json,
-                serde_json::json!({"soundEnabled": sound_enabled, "soundVolume": sound_volume})
+                serde_json::json!({"soundEnabled": sound_enabled, "soundVolume": sound_volume, "pieceFont": "宋体"})
             );
         }
         assert!(
@@ -93,19 +150,29 @@ mod tests {
                 &file,
                 &Settings {
                     sound_enabled: false,
-                    sound_volume: 101
+                    sound_volume: 101,
+                    ..Settings::default()
                 }
             )
             .is_err()
         );
-        assert_eq!(read(&file).unwrap(), Settings::default());
+        assert_eq!(read(&file).unwrap().piece_font, "宋体");
         fs::write(&file, r#"{"soundEnabled":false}"#).unwrap();
         assert_eq!(
             read(&file).unwrap(),
             Settings {
                 sound_enabled: false,
-                sound_volume: 100
+                sound_volume: 100,
+                piece_font: String::new(),
             }
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn piece_fonts_are_unique_and_exclude_latin_only_fonts() {
+        let fonts = installed_fonts().unwrap();
+        assert!(fonts.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(fonts.iter().all(|font| !font.is_empty() && font != "Arial"));
     }
 }

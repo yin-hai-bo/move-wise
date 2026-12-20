@@ -201,7 +201,7 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
 .river-text { fill: #78613f; font: 25px "KaiTi", "STKaiti", serif; }
 .file-labels { fill: #725b3b; font: 13px "Microsoft YaHei", sans-serif; }
 .piece-outline { fill: none; stroke: currentColor; stroke-width: .9; }
-.chess-piece text { fill: currentColor; font: 32px "KaiTi", "STKaiti", "SimSun", serif; }
+.chess-piece text { fill: currentColor; font: 32px var(--piece-font); }
 .red { color: #a13c2e; }
 .black { color: #293a32; }
 .last-move { fill: none; stroke: #365d46; stroke-width: 2.5; pointer-events: none; }
