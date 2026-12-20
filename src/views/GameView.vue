@@ -69,6 +69,11 @@ function acceptSnapshot(state: GameSnapshot, direction: "forward" | "undo" = "fo
   positions.value.push(state);
 }
 
+function mergeAnalysis(items: PositionAnalysis[]) {
+  if (!active || items.some(item => item.game_id !== snapshot.value?.game_id)) return;
+  analyses.value = [...analyses.value.filter(old => !items.some(item => item.revision === old.revision)), ...items];
+}
+
 async function requestAnalysis(revision: number) {
   const state = snapshot.value;
   if (!active || !state) return;
@@ -79,7 +84,7 @@ async function requestAnalysis(revision: number) {
   try {
     const result = await invoke<PositionAnalysis[]>("game_analyze", { gameId: state.game_id, revision });
     if (active && request === analysisRequest && snapshot.value?.game_id === state.game_id) {
-      analyses.value = [...analyses.value.filter(old => !result.some(item => item.revision === old.revision)), ...result];
+      mergeAnalysis(result);
     }
   } catch (cause) {
     if (active && request === analysisRequest) analysisError.value = cause instanceof Error ? cause.message : String(cause);
@@ -306,7 +311,7 @@ async function makeMove(movement: string, dragged = false) {
       </section>
 
       <aside class="study-panel" aria-label="棋局与学习信息">
-        <StudyPanel ref="studyPanel" :match-mode="matchMode" @change-mode="changeMode" :review="reviewing" :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame">
+        <StudyPanel ref="studyPanel" :match-mode="matchMode" @change-mode="changeMode" :review="reviewing" :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @analyzed="mergeAnalysis([$event])" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame">
           <template #score-action>
             <button class="return-home" @click="files?.leave('home')">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

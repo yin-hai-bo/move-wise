@@ -120,6 +120,7 @@ fn red_or_player(score: &Option<Score>, side: Side) -> Option<Score> {
 }
 
 pub struct AnalysisRequest {
+    deep: bool,
     engine_path: PathBuf,
     game_id: u64,
     control: Arc<SearchControl>,
@@ -138,7 +139,7 @@ impl AnalysisRequest {
                 if position.position.result != GameResult::Ongoing {
                     return Ok(None);
                 }
-                engine::analyze(&self.engine_path, &position.moves, &self.control).map(Some)
+                engine::analyze(&self.engine_path, &position.moves, &self.control, self.deep).map(Some)
             })
             .collect()
     }
@@ -656,6 +657,17 @@ impl GameService {
     }
 
     pub fn prepare_analysis(&mut self, game_id: u64, revision: usize) -> Result<AnalysisRequest, String> {
+        self.analysis_request(game_id, revision, None)
+    }
+
+    pub fn cancel_analysis(&self, game_id: u64) {
+        if self.current.as_ref().is_some_and(|game| game.game_id == game_id) {
+            self.analysis_control.cancel();
+        }
+    }
+
+    // A whole-game pass requests one exact position at a time, including unscored PGN history.
+    pub fn analysis_request(&mut self, game_id: u64, revision: usize, review_deep: Option<bool>) -> Result<AnalysisRequest, String> {
         let current = self.current.as_ref().ok_or("请先开始新局。")?.clone();
         if current.game_id != game_id || revision > current.revision {
             return Err("分析局面与当前棋局不匹配。".into());
@@ -665,10 +677,15 @@ impl GameService {
         let mut positions = Vec::new();
         let mut cached = Vec::new();
         // Include the two preceding plies so both players' moves can be compared.
-        for ply in revision.saturating_sub(2)..=revision {
-            if let Some(analysis) = self.analyses.get(&ply) {
+        let first = if review_deep.is_some() {
+            revision
+        } else {
+            revision.saturating_sub(2)
+        };
+        for ply in first..=revision {
+            if let Some(analysis) = self.analyses.get(&ply).filter(|_| review_deep.is_none()) {
                 cached.push(analysis.clone());
-            } else if self.loaded_through.is_none_or(|last| ply > last) {
+            } else if review_deep.is_some() || self.loaded_through.is_none_or(|last| ply > last) {
                 let moves = current.moves[..ply].to_vec();
                 let position = self.query(&moves)?;
                 positions.push(GameSnapshot {
@@ -681,6 +698,7 @@ impl GameService {
             }
         }
         Ok(AnalysisRequest {
+            deep: review_deep.unwrap_or(false),
             engine_path: self.engine_path.clone(),
             game_id,
             control: Arc::clone(&self.analysis_control),
@@ -758,8 +776,11 @@ impl GameService {
                 line,
             });
         }
-        for analysis in &results {
-            self.analyses.insert(analysis.snapshot.revision, analysis.clone());
+        // Keep verification scores out of the regular chart and saved analysis.
+        if !request.deep {
+            for analysis in &results {
+                self.analyses.insert(analysis.snapshot.revision, analysis.clone());
+            }
         }
         results.sort_by_key(|analysis| analysis.snapshot.revision);
         Ok(results)
@@ -939,6 +960,32 @@ mod tests {
         assert_eq!(opening.analyses.len(), 1);
     }
 
+    #[test]
+    fn whole_game_pass_can_fill_loaded_history_and_verify_without_overwriting() {
+        let mut service = service();
+        let id = service.new_game(Side::Red, Difficulty::Beginner).unwrap().game_id;
+        service.apply_move("h2e2".into()).unwrap();
+        service.loaded_through = Some(1);
+        let request = service.analysis_request(id, 1, Some(false)).unwrap();
+        assert_eq!(request.positions.len(), 1);
+        let results = request.run();
+        let base = service.finish_analysis(request, results).unwrap();
+        assert_eq!(base[0].snapshot.revision, 1);
+        let verify = service.analysis_request(id, 1, Some(true)).unwrap();
+        assert!(verify.deep);
+        let results = verify.run();
+        service.finish_analysis(verify, results).unwrap();
+        assert_eq!(service.analyses[&1].nodes, base[0].nodes);
+        let pending = service.analysis_request(id, 0, Some(false)).unwrap();
+        service.cancel_analysis(id + 1);
+        assert!(!pending.control.is_cancelled());
+        service.cancel_analysis(id);
+        assert!(pending.run().is_err());
+        assert!(service.finish_analysis(pending, Ok(vec![])).is_err());
+        assert!(service.analysis_request(id, 2, Some(false)).is_err());
+    }
+
+    #[cfg(windows)]
     #[test]
     fn unscored_history_stays_empty_but_replayed_moves_can_be_analyzed() {
         let dir = tempfile::tempdir().unwrap();

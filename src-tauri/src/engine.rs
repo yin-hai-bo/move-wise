@@ -351,8 +351,9 @@ pub fn reply_candidates(
     Ok(candidates)
 }
 
-pub fn analyze(path: &Path, moves: &[String], control: &Arc<SearchControl>) -> Result<Evaluation, String> {
-    let output = run_search(path, moves, (18, 500_000, 1000), control, 1)?;
+pub fn analyze(path: &Path, moves: &[String], control: &Arc<SearchControl>, deep: bool) -> Result<Evaluation, String> {
+    let limits = if deep { (22, 1_500_000, 3000) } else { (18, 500_000, 1000) };
+    let output = run_search(path, moves, limits, control, 1)?;
     completed_analysis((output.best_move, output.evaluation))
 }
 

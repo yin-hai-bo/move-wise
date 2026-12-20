@@ -91,13 +91,27 @@ async fn game_choose_engine_move(
 }
 
 #[tauri::command]
-async fn game_analyze(state: tauri::State<'_, GameState>, game_id: u64, revision: usize) -> Result<Vec<PositionAnalysis>, String> {
+fn game_cancel_analysis(state: tauri::State<'_, GameState>, game_id: u64) -> Result<(), String> {
+    state.0.lock().map_err(|_| "棋局状态不可用。")?.cancel_analysis(game_id);
+    Ok(())
+}
+
+#[tauri::command]
+async fn game_analyze(
+    state: tauri::State<'_, GameState>,
+    game_id: u64,
+    revision: usize,
+    review_deep: Option<bool>,
+) -> Result<Vec<PositionAnalysis>, String> {
     let service = Arc::clone(&state.0);
     tauri::async_runtime::spawn_blocking(move || {
-        let request = service
-            .lock()
-            .map_err(|_| "棋局状态不可用。")?
-            .prepare_analysis(game_id, revision)?;
+        let request = {
+            let mut game = service.lock().map_err(|_| "棋局状态不可用。")?;
+            match review_deep {
+                None => game.prepare_analysis(game_id, revision)?,
+                Some(_) => game.analysis_request(game_id, revision, review_deep)?,
+            }
+        };
         let evaluations = request.run();
         service
             .lock()
@@ -318,6 +332,7 @@ pub fn run() {
             game_engine_candidates,
             game_choose_engine_move,
             game_analyze,
+            game_cancel_analysis,
             game_save,
             game_status,
             game_load,

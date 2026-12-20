@@ -3,6 +3,8 @@ import { undoSteps } from "../chess/playMode";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
+import GameReview from "./GameReview.vue";
+import { showGameReview } from "../chess/gameReview";
 import ScoreHistory from "./ScoreHistory.vue";
 import { moveHistoryEvents, moveHistoryWindow } from "../moveHistory";
 import { linePreviewEvents, linePreviewWindow, type LinePreview } from "../linePreview";
@@ -12,7 +14,8 @@ import { hasOpponentMoveVariation, lastMoveContext, responseGuidance, scoreChang
 import type { BoardPreview, EngineReplies, GameOptions, GameSnapshot, PositionAnalysis } from "../types/game";
 
 const props = defineProps<{ matchMode: boolean; review: boolean; options: GameOptions; snapshot: GameSnapshot | null; positions: GameSnapshot[]; analyses: PositionAnalysis[]; candidates: EngineReplies | null; analysisBusy: boolean; analysisError: string; busy: boolean; error: string; status: string }>();
-const emit = defineEmits<{ changeMode: [match: boolean]; preview: [position: BoardPreview | null]; analyze: [revision: number]; chooseReply: [movement: string]; makeMove: [movement: string]; undo: []; retry: [] }>();
+const emit = defineEmits<{ analyzed: [item: PositionAnalysis]; changeMode: [match: boolean]; preview: [position: BoardPreview | null]; analyze: [revision: number]; chooseReply: [movement: string]; makeMove: [movement: string]; undo: []; retry: [] }>();
+const reviewRunning = ref(false);
 const revealed = ref(false);
 const annotation = ref<"response" | null>(null);
 const step = ref<number | null>(null);
@@ -51,7 +54,7 @@ watch(preview, value => emit("preview", value), { immediate: true });
 watch(() => [props.snapshot?.game_id, props.snapshot?.revision, props.matchMode], () => { reset(); });
 watch(() => props.candidates, () => { hoveredReply.value = null; });
 watch(() => [props.snapshot?.game_id, revision.value, props.busy], () => {
-  if (props.snapshot && (!props.busy || historyPly.value !== null)) emit("analyze", revision.value);
+  if (!reviewRunning.value && props.snapshot && (!props.busy || historyPly.value !== null)) emit("analyze", revision.value);
 }, { immediate: true });
 const statusText = computed(() => playingMatch.value && props.busy && props.snapshot?.turn !== props.options.side ? "电脑思考中…" : showReplyChoices.value ? previewedReply.value ? "应手预览 · 尚未落子" : props.busy ? "正在搜索电脑应手…" : "等待选择电脑应手" : preview.value ? `${preview.value.fen.split(" ")[1] === "w" ? "红方" : "黑方"}行棋` : props.status);
 
@@ -212,6 +215,11 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
       </button>
     </div>
     <div v-if="error" class="error-message" role="alert">{{ error }}<button v-if="!props.review && !busy && (!snapshot || snapshot.result === 'ongoing' && snapshot.turn !== options.side)" @click="emit('retry')">重试</button></div>
+    <GameReview v-if="snapshot && showGameReview(snapshot, props.review, matchMode)"
+      :key="`${snapshot.game_id}-${snapshot.revision}`" :game="snapshot" :moves="moveHistory.moves" :analyses="analyses"
+      :loaded-through="options.loaded ? options.loaded.history.length - 1 : -1"
+      :busy="busy || analysisBusy" :selected="historyPly" @review="review"
+      @running="reviewRunning = $event" @analyzed="emit('analyzed', $event)" />
     <Teleport defer to="#board-evaluation">
     <div v-if="playingMatch" class="match-actions"><slot name="score-action" /></div>
     <section v-else class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
