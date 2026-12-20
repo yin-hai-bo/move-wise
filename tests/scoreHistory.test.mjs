@@ -1,9 +1,28 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { scoreHistory, scoreOutcome } from "../src/chess/scoreHistory.ts";
+import { reviewTarget, scoreHistory, scoreLabel, scoreOutcome } from "../src/chess/scoreHistory.ts";
 
 const snapshot = { game_id: 1, player_side: "black", revision: 3 };
 const analysis = (revision, value, overrides = {}) => ({ ...snapshot, revision, score: { kind: "cp", value }, ...overrides });
+
+test("history labels identify the mover and distinguish missing scores from zero", () => {
+  assert.equal(scoreLabel(1, "炮二平五"), "第 1 步 · 红方 炮二平五 · 暂无评分");
+  assert.equal(scoreLabel(2, "马８进７", analysis(2, 0)), "第 2 步 · 黑方 马８进７ · 0.00");
+  assert.match(scoreLabel(3, "马二进三", analysis(3, 125)), /\+1\.25$/);
+  assert.match(scoreLabel(3, "马二进三", analysis(3, 0, { score: { kind: "mate", value: -3 } })), /−M3$/);
+  assert.match(scoreLabel(3, "马二进三", analysis(3, 0, { result: "red_win", score: null })), /失败$/);
+});
+
+test("keyboard review selects the position after a move and stays within the chart", () => {
+  for (const key of ["Enter", " "]) assert.equal(reviewTarget(key, 2, 4), 2);
+  assert.equal(reviewTarget("ArrowLeft", 2, 4), 1);
+  assert.equal(reviewTarget("ArrowRight", 2, 4), 3);
+  assert.equal(reviewTarget("ArrowLeft", 1, 4), 1);
+  assert.equal(reviewTarget("ArrowRight", 4, 4), 4);
+  assert.equal(reviewTarget("Home", 3, 4), 1);
+  assert.equal(reviewTarget("End", 2, 4), 4);
+  assert.equal(reviewTarget("Tab", 2, 4), undefined);
+});
 
 test("a forced win followed by checkmate labels only the final move", () => {
   const mate = analysis(1, 0, { score: { kind: "mate", value: 1 } });

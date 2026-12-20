@@ -14,6 +14,10 @@ watch(() => history.value.moves.length, (length, previousLength) => {
   if (list && length > previousLength) list.scrollTo({ top: list.scrollHeight });
 }, { flush: "post" });
 
+watch(() => history.value.selectedPly, ply => {
+  if (ply !== null) historyList.value?.children[ply]?.scrollIntoView({ block: "nearest" });
+}, { flush: "post" });
+
 function review(ply: number) {
   void emitTo("main", moveHistoryEvents.review, { gameId: history.value.gameId, ply });
 }

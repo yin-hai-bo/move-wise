@@ -1,25 +1,35 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
-import { scoreHistory, scoreOutcome } from "../chess/scoreHistory";
-import { scoreText } from "../chess/commentary";
+import { computed, ref, watch } from "vue";
+import { reviewTarget, scoreHistory, scoreLabel, scoreOutcome } from "../chess/scoreHistory";
 import type { GameSnapshot, PositionAnalysis } from "../types/game";
 
-const props = defineProps<{ snapshot: GameSnapshot | null; analyses: PositionAnalysis[]; revision: number }>();
+const props = defineProps<{ snapshot: GameSnapshot | null; analyses: PositionAnalysis[]; revision: number; moves: string[]; busy: boolean }>();
+const emit = defineEmits<{ review: [revision: number] }>();
 const scroller = ref<HTMLDivElement>();
 const history = computed(() => scoreHistory(props.snapshot, props.analyses));
 const width = computed(() => Math.max(480, history.value.points.length * 16 + 24));
 const x = (index: number) => 20 + index * 16;
 const height = (value: number) => Math.abs(value) / history.value.limit * 32;
 
-function label(analysis: PositionAnalysis | undefined) {
-  if (!analysis) return "暂无评分";
-  return scoreOutcome(analysis) ?? (analysis.score ? scoreText(analysis.score) : "暂无评分");
+const labels = computed(() => history.value.points.map((point, index) =>
+  scoreLabel(point.revision, props.moves[index], point.analysis)));
+
+function column(revision: number) {
+  return scroller.value?.querySelector<SVGGElement>(`[data-ply="${revision}"]`);
 }
 
-watch(() => props.snapshot?.revision, async () => {
-  await nextTick();
-  if (scroller.value) scroller.value.scrollLeft = scroller.value.scrollWidth;
-});
+function navigate(event: KeyboardEvent, revision: number) {
+  if (props.busy || event.altKey || event.ctrlKey || event.metaKey) return;
+  const target = reviewTarget(event.key, revision, history.value.points.length);
+  if (!target) return;
+  event.preventDefault();
+  column(target)?.focus();
+  emit("review", target);
+}
+
+watch([scroller, () => props.revision], () => {
+  column(props.revision || 1)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+}, { flush: "post" });
 </script>
 
 <template>
@@ -28,8 +38,12 @@ watch(() => props.snapshot?.revision, async () => {
     <div ref="scroller" class="chart-scroll">
       <svg :viewBox="`0 0 ${width} 100`" :style="{ width: `${width}px` }" preserveAspectRatio="none" aria-label="每步后的局势评分">
         <line x1="0" y1="42" :x2="width" y2="42" class="zero-axis" />
-        <g v-for="(point, index) in history.points" :key="point.revision" :class="{ current: point.revision === revision }">
-          <title>第 {{ point.revision }} 步 · {{ point.revision % 2 ? '红方' : '黑方' }}落子后：{{ label(point.analysis) }}</title>
+        <g v-for="(point, index) in history.points" :key="point.revision" class="column"
+          :data-ply="point.revision" role="button" :aria-label="labels[index]" :aria-disabled="busy"
+          :aria-current="point.revision === revision || undefined" :tabindex="!busy && point.revision === (revision || 1) ? 0 : -1"
+          @click="!busy && emit('review', point.revision)" @keydown="navigate($event, point.revision)">
+          <title>{{ labels[index] }}</title>
+          <rect class="hit" :x="x(index) - 8" width="16" height="100" />
           <rect v-if="point.value !== null && point.value !== 0" :x="x(index) - 5" :y="point.value > 0 ? 42 - height(point.value) : 42" width="10" :height="height(point.value)" :class="point.value > 0 ? 'positive' : 'negative'" />
           <text v-else-if="point.outcome" :x="x(index)" :y="point.outcome === '失败' ? 65 : 25" class="outcome">{{ point.outcome }}</text>
           <line v-else-if="!scoreOutcome(point.analysis)" :x1="x(index) - 3" :x2="x(index) + 3" y1="42" y2="42" :class="point.value === 0 ? 'neutral' : 'pending'" />
@@ -54,7 +68,14 @@ svg { display: block; min-width: 100%; height: 100px; overflow: visible; }
 .zero-axis { stroke: #82957566; stroke-width: 1; }
 .positive { fill: #ca7068; }
 .negative { fill: #70a882; }
-.current rect { stroke: #eee4c9; stroke-width: 1; }
+.column { outline: none; }
+.column:not([aria-disabled="true"]) { cursor: pointer; }
+.column > :not(.hit) { pointer-events: none; }
+.hit { fill: transparent; }
+.column[aria-current="true"] .hit { fill: #d9c29218; }
+.column[aria-current="true"] rect:not(.hit) { stroke: #eee4c9; }
+.column[aria-disabled="false"]:hover .hit, .column:focus-visible .hit { fill: #d9c29233; }
+.column:focus-visible .hit { stroke: #d9c292; }
 .neutral { stroke: #d4c49d; stroke-width: 2; }
 .pending { stroke: #687562; stroke-dasharray: 2 2; }
 .outcome, .step-label { fill: #98a58e; text-anchor: middle; font: 10px "Segoe UI", "Microsoft YaHei", sans-serif; }

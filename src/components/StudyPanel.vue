@@ -84,7 +84,10 @@ onUnmounted(() => {
   for (const event of outsidePreviewEvents) window.removeEventListener(event, handleOutsidePreview, true);
 });
 
-function review(ply: number) { revealed.value = false; step.value = null; annotation.value = null; hoveredReply.value = null; historyPly.value = ply; }
+function review(ply: number) {
+  reset();
+  if (ply < moves.value.length) historyPly.value = ply;
+}
 function replyLabel(movement: string) { return props.snapshot ? chineseMove(props.snapshot.fen, movement) : ""; }
 function previewReply(movement: string) {
   if (props.busy || step.value !== null || !replyChoices.value.some(choice => choice.movement === movement)) return;
@@ -111,7 +114,7 @@ const lineError = ref("");
 const moveHistory = computed(() => ({
   gameId: props.snapshot?.game_id ?? null,
   moves: moves.value.map((_, index) => moveLabel(index)),
-  selectedPly: historyPly.value,
+  selectedPly: revision.value,
 }));
 
 function publishHistory() {
@@ -213,7 +216,7 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
     <div v-if="playingMatch" class="match-actions"><slot name="score-action" /></div>
     <section v-else class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
       <div class="evaluation-heading"><div><span class="eyebrow">局势评分</span><h2>{{ analysisBusy && !analysis ? '正在分析…' : evaluation.label }}</h2></div><span class="score">{{ scoreOutcome(analysis) ?? evaluation.text }}</span></div>
-      <ScoreHistory :snapshot="snapshot" :analyses="analyses" :revision="revision">
+      <ScoreHistory :moves="moveHistory.moves" :busy="busy" @review="review" :snapshot="snapshot" :analyses="analyses" :revision="revision">
         <template #action><slot name="score-action" /></template>
       </ScoreHistory>
     </section>

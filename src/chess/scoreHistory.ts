@@ -1,3 +1,4 @@
+import { scoreText } from "./commentary.ts";
 import type { GameSnapshot, PositionAnalysis } from "../types/game";
 
 export function scoreOutcome(analysis: PositionAnalysis | undefined) {
@@ -6,6 +7,22 @@ export function scoreOutcome(analysis: PositionAnalysis | undefined) {
   if (analysis.result === "red_win" || analysis.result === "black_win") return analysis.result === `${analysis.player_side}_win` ? "胜利" : "失败";
   if (analysis.score?.kind === "mate") return analysis.score.value > 0 ? "胜利" : "失败";
   return null;
+}
+
+export function scoreLabel(revision: number, move: string, analysis?: PositionAnalysis) {
+  const score = analysis?.score ? scoreText(analysis.score) : scoreOutcome(analysis) ?? "暂无评分";
+  return `第 ${revision} 步 · ${revision % 2 ? "红方" : "黑方"} ${move} · ${score}`;
+}
+
+export function reviewTarget(key: string, revision: number, count: number) {
+  switch (key) {
+    case "ArrowLeft": return Math.max(1, revision - 1);
+    case "ArrowRight": return Math.min(count, revision + 1);
+    case "Home": return 1;
+    case "End": return count;
+    case "Enter":
+    case " ": return revision;
+  }
 }
 
 export function scoreHistory(snapshot: GameSnapshot | null, analyses: PositionAnalysis[]) {
