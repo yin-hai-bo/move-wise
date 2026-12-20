@@ -2,6 +2,7 @@ mod engine;
 mod game;
 mod pgn;
 mod saves;
+mod settings;
 
 use engine::Difficulty;
 use game::{EngineReplies, GameService, GameSnapshot, PositionAnalysis, Side};
@@ -306,6 +307,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             greet,
             is_debug_build,
+            settings::load_settings,
+            settings::save_settings,
             set_study_panel_visible,
             game_new,
             game_make_move,

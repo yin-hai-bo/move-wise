@@ -1,6 +1,54 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { playDeniedSound } from "../src/audio/feedback.ts";
+import { applySoundSettings, playDeniedSound, playFinishSound, playVolumePreview } from "../src/audio/feedback.ts";
+
+test("all effects share live volume and skip playback when muted or at zero", async t => {
+  const original = globalThis.AudioContext;
+  t.after(() => {
+    applySoundSettings({ soundEnabled: true, soundVolume: 100 });
+    if (original === undefined) delete globalThis.AudioContext;
+    else globalThis.AudioContext = original;
+    audio.state = "closed";
+  });
+  let audio;
+  const connections = [];
+  let starts = 0;
+  const node = () => ({
+    connect(target) { connections.push(target); },
+    start() { starts++; }, stop() {}, disconnect() {},
+  });
+  globalThis.AudioContext = class {
+    constructor() { audio = this; this.currentTime = 1; this.sampleRate = 100; }
+    createBuffer() { return { getChannelData: () => new Float32Array(200) }; }
+    createBufferSource() { return node(); }
+    createOscillator() { return { ...node(), frequency: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } }; }
+    createGain() { return { ...node(), gain: { setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} } }; }
+  };
+  playFinishSound("checkmate");
+  const master = connections[1];
+  assert.equal(master.gain.value, 1);
+  applySoundSettings({ soundEnabled: true, soundVolume: 35 });
+  assert.equal(master.gain.value, 0.35);
+  await playDeniedSound();
+  assert.equal(connections.at(-1), master);
+  assert.equal(starts, 2);
+  await playVolumePreview();
+  assert.equal(connections.at(-1), master);
+  assert.equal(starts, 3);
+  for (const settings of [{ soundEnabled: false, soundVolume: 35 }, { soundEnabled: true, soundVolume: 0 }]) {
+    applySoundSettings(settings);
+    assert.equal(master.gain.value, 0);
+    audio.currentTime++;
+    await playDeniedSound();
+    playFinishSound("stalemate");
+    await playVolumePreview();
+    assert.equal(starts, 3);
+  }
+  applySoundSettings({ soundEnabled: true, soundVolume: 35 });
+  playFinishSound("stalemate");
+  assert.equal(master.gain.value, 0.35);
+  assert.equal(starts, 4);
+});
 
 test("denied feedback is brief, throttled, releases audio nodes, and tolerates unavailable audio", async t => {
   const original = globalThis.AudioContext;

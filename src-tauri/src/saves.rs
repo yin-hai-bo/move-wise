@@ -43,7 +43,7 @@ fn temporary(dir: &Path, data: &[u8]) -> std::io::Result<NamedTempFile> {
     Ok(tmp)
 }
 
-fn replace(path: &Path, data: &[u8]) -> Result<(), String> {
+pub(crate) fn replace(path: &Path, data: &[u8]) -> Result<(), String> {
     let dir = path.parent().ok_or("无效目录")?;
     temporary(dir, data)
         .and_then(|tmp| tmp.persist(path).map_err(|e| e.error))

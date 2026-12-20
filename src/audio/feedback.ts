@@ -1,38 +1,70 @@
 import type { FinishReason } from "../chess/board";
 
-let context: AudioContext | undefined;
-let nextAllowedAt = 0;
-
-function getContext() {
-  if (!context || context.state === "closed") {
-    context = new AudioContext();
-    nextAllowedAt = 0;
-  }
-  return context;
+export interface SoundSettings {
+  soundEnabled: boolean;
+  soundVolume: number;
 }
 
-export async function playDeniedSound() {
-  if (typeof AudioContext === "undefined") return;
+let output: { context: AudioContext; master: GainNode } | undefined;
+let level = 1;
+let nextAllowedAt = 0;
+
+export function applySoundSettings({ soundEnabled, soundVolume }: SoundSettings) {
+  level = soundEnabled ? soundVolume / 100 : 0;
+  if (output) output.master.gain.value = level;
+}
+
+function getOutput() {
+  if (!output || output.context.state === "closed") {
+    const context = new AudioContext();
+    const master = context.createGain();
+    master.gain.value = level;
+    master.connect(context.destination);
+    output = { context, master };
+    nextAllowedAt = 0;
+  }
+  return output;
+}
+
+export function playDeniedSound() {
+  return playTone("denied");
+}
+
+export function playVolumePreview() {
+  return playTone("preview");
+}
+
+async function playTone(kind: "denied" | "preview") {
+  if (!level || typeof AudioContext === "undefined") return;
   try {
-    const context = getContext();
+    const { context, master } = getOutput();
     if (context.state === "suspended") await context.resume();
+    if (!level) return;
     const now = context.currentTime;
-    if (now < nextAllowedAt) return;
-    nextAllowedAt = now + 0.14;
+    if (kind === "denied") {
+      if (now < nextAllowedAt) return;
+      nextAllowedAt = now + 0.14;
+    }
 
     const tone = context.createOscillator();
     const volume = context.createGain();
-    tone.type = "triangle";
-    tone.frequency.setValueAtTime(180, now);
-    tone.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+    const duration = kind === "preview" ? 0.35 : 0.12;
+    if (kind === "preview") {
+      tone.type = "sine";
+      tone.frequency.setValueAtTime(660, now);
+    } else {
+      tone.type = "triangle";
+      tone.frequency.setValueAtTime(180, now);
+      tone.frequency.exponentialRampToValueAtTime(100, now + 0.1);
+    }
     volume.gain.setValueAtTime(0, now);
     volume.gain.linearRampToValueAtTime(0.12, now + 0.008);
-    volume.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    volume.gain.exponentialRampToValueAtTime(0.001, now + duration);
     tone.connect(volume);
-    volume.connect(context.destination);
+    volume.connect(master);
     tone.onended = () => { tone.disconnect(); volume.disconnect(); };
     tone.start(now);
-    tone.stop(now + 0.13);
+    tone.stop(now + duration + 0.01);
   } catch {
     // Audio availability must not affect chess interaction.
   }
@@ -40,9 +72,9 @@ export async function playDeniedSound() {
 
 // 两次落点配合动画。用同一段采样调度，避免定时器造成节奏漂移。
 export function playFinishSound(reason: FinishReason) {
-  if (typeof AudioContext === "undefined") return;
+  if (!level || typeof AudioContext === "undefined") return;
   try {
-    const audio = getContext();
+    const { context: audio, master } = getOutput();
     const buffer = audio.createBuffer(1, Math.ceil(audio.sampleRate * 2), audio.sampleRate);
     const trapped = reason === "stalemate";
     const samples = buffer.getChannelData(0);
@@ -73,7 +105,7 @@ export function playFinishSound(reason: FinishReason) {
     }
     const source = audio.createBufferSource();
     source.buffer = buffer;
-    source.connect(audio.destination);
+    source.connect(master);
     source.onended = () => source.disconnect();
     if (audio.state === "suspended") void audio.resume().catch(() => source.disconnect());
     source.start();
