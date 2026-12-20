@@ -617,7 +617,7 @@ impl GameService {
             let after = self.query(&moves)?;
             choices.push(ReplyCandidate {
                 movement,
-                score: evaluation.score,
+                score: evaluation.score.reversed(), // Computer to move, display from the player’s side.
                 depth: evaluation.depth,
                 nodes: evaluation.nodes,
                 fen: after.fen,
@@ -1344,7 +1344,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn candidate_scores_keep_the_computer_perspective_for_both_sides() {
+    fn candidate_scores_use_the_player_perspective_for_both_sides() {
         let mut service = service();
         for player_side in [Side::Red, Side::Black] {
             let start = service.new_game(player_side, Difficulty::Beginner).unwrap();
@@ -1362,7 +1362,7 @@ mod tests {
                     pv: vec![movement.into()],
                 };
                 let replies = service.finish_candidates(request, Ok(vec![evaluation])).unwrap();
-                assert_eq!(replies.choices[0].score, score, "player side: {player_side:?}");
+                assert_eq!(replies.choices[0].score, score.reversed(), "player side: {player_side:?}");
             }
         }
     }
@@ -1529,7 +1529,7 @@ mod tests {
         assert_eq!(service.current.as_ref().unwrap().revision, 1);
         assert_eq!(service.current.as_ref().unwrap().position.fen, state.position.fen);
         for (candidate, score) in replies.choices.iter().zip(scores) {
-            assert_eq!(candidate.score, score);
+            assert_eq!(candidate.score, score.reversed());
             assert!(state.position.legal_moves.contains(&candidate.movement));
         }
         let unoffered = state
@@ -1579,7 +1579,7 @@ mod tests {
         let request = service.prepare_search(start.game_id, 0).unwrap();
         let replies = service.finish_candidates(request, Ok(vec![evaluation.clone()])).unwrap();
         assert_eq!(replies.choices.len(), 1);
-        assert_eq!(replies.choices[0].score, Score::Cp(12));
+        assert_eq!(replies.choices[0].score, Score::Cp(-12));
         let old = service.prepare_search(start.game_id, 0).unwrap();
         let new = service.new_game(Side::Black, Difficulty::Challenge).unwrap();
         let fresh = service.prepare_search(new.game_id, 0).unwrap();

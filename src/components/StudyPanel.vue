@@ -234,7 +234,7 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
 
     <section v-if="showReplyChoices" class="reply-section" aria-label="电脑候选应手" :aria-busy="busy">
       <div class="reply-heading"><h2>选择电脑应手</h2><span v-if="replyChoices.length">{{ replyChoices.length }} 条候选</span></div>
-      <p class="reply-caption">评分为电脑视角：分数越高对电脑越有利，正分对电脑有利，负分对你有利。</p>
+      <p class="reply-caption">评分以己方为准，正分对你有利，负分对电脑有利。</p>
       <p v-if="!replyChoices.length" class="muted">{{ busy ? '皮卡鱼正在搜索不同应手…' : '候选尚未就绪，请重试。' }}</p>
       <div v-else class="reply-options">
         <button v-for="(choice, index) in replyChoices" :key="choice.movement" class="reply-option" :class="{ previewing: hoveredReply === choice.movement }" :disabled="busy" @mouseenter="previewReply(choice.movement)" @mouseleave="hoveredReply = null" @focus="previewReply(choice.movement)" @blur="hoveredReply = null" @click="chooseReply(choice.movement)">

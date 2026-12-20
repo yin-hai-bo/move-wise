@@ -50,13 +50,19 @@ export function mistake(before: PositionAnalysis, after: PositionAnalysis): Mist
   const start = assessment(before, side);
   const end = assessment(after, side);
   if (start === null || end === null || start <= end) return null;
+  const ownMove = side === before.player_side;
   if (end === -Infinity) {
-    return { ply, side, priority: 3, loss: 0, reason: after.result === "ongoing" ? "对手有杀棋" : "此步判负" };
+    const reason = after.result === "ongoing"
+      ? (ownMove ? "对手有杀棋" : "己方有杀棋")
+      : (ownMove ? "己方判负" : "对手判负");
+    return { ply, side, priority: 3, loss: 0, reason };
   }
-  if (start === Infinity) return { ply, side, priority: 2, loss: 0, reason: "错失杀棋" };
+  if (start === Infinity) return { ply, side, priority: 2, loss: 0, reason: ownMove ? "己方错失杀棋" : "对手错失杀棋" };
   const loss = start - end;
   if (loss < 100) return null;
-  const reason = after.result === "draw" ? "优势转和" : `下降 ${(loss / 100).toFixed(2)} 分`;
+  const reason = after.result === "draw"
+    ? (ownMove ? "己方优势转和" : "己方劣势转和")
+    : `己方${ownMove ? "下降" : "上升"} ${(loss / 100).toFixed(2)} 分`;
   return { ply, side, reason, priority: 1, loss };
 }
 
