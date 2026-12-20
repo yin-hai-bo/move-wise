@@ -168,7 +168,9 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
       <text v-for="(file, i) in (side === 'red' ? blackFiles : redFiles)" :key="`top-${i}`" :x="46 + i * 56" y="32">{{ file }}</text>
       <text v-for="(file, i) in (side === 'red' ? redFiles : blackFiles)" :key="`bottom-${i}`" :x="46 + i * 56" y="583">{{ file }}</text>
     </g>
-    <rect v-for="square in lastSquares" :key="`last-${square}`" :x="displayPoint(square, side).x - 26" :y="displayPoint(square, side).y - 26" width="52" height="52" rx="4" class="last-move" />
+    <circle v-for="(square, index) in lastSquares" :key="`last-${square}`"
+      :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" :r="index === 0 ? 22 : 26"
+      class="last-move" :class="{ origin: index === 0 }" />
     <circle v-if="dropTarget" :cx="dropTarget.x" :cy="dropTarget.y" r="26" class="drop-target" />
     <circle v-for="square in markedSquares ?? []" :key="`mark-${square}`" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" r="27" class="coach-mark" />
     <g v-for="piece in displayedPieces" :key="piece.square" class="chess-piece" :class="[piece.side, { lifted: piece.square === pickedSquare }]" :data-side="piece.side" :data-row="piece.row" :data-column="piece.column" :transform="pieceTransform(piece)">
@@ -197,7 +199,8 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
 .chess-piece text { fill: currentColor; font: 32px "KaiTi", "STKaiti", "SimSun", serif; }
 .red { color: #a13c2e; }
 .black { color: #293a32; }
-.last-move { fill: #68835a44; pointer-events: none; }
+.last-move { fill: none; stroke: #365d46; stroke-width: 2.5; pointer-events: none; }
+.last-move.origin { stroke-width: 2; stroke-dasharray: 6 5.52; stroke-linecap: round; opacity: .8; }
 .piece-body { transform: translateY(0) scale(1); filter: drop-shadow(0 3px 2px #382b1b59); transition: transform 150ms ease-out, filter 150ms ease-out; }
 .lifted .piece-body { transform: translateY(-7px) scale(1.07); filter: drop-shadow(0 9px 4px #382b1b66); }
 .lift-shadow { fill: #382b1b40; filter: blur(3px); pointer-events: none; }
