@@ -1,3 +1,4 @@
+use crate::{engine::Difficulty, game::Side};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -11,6 +12,8 @@ pub struct Settings {
     sound_enabled: bool,
     sound_volume: u8,
     piece_font: String,
+    player_side: Side,
+    difficulty: Difficulty,
 }
 
 impl Default for Settings {
@@ -19,6 +22,8 @@ impl Default for Settings {
             sound_enabled: true,
             sound_volume: 100,
             piece_font: String::new(),
+            player_side: Side::Red,
+            difficulty: Difficulty::Beginner,
         }
     }
 }
@@ -129,6 +134,8 @@ mod tests {
                 sound_enabled: true,
                 sound_volume: 100,
                 piece_font: String::new(),
+                player_side: Side::Red,
+                difficulty: Difficulty::Beginner,
             }
         );
         for (sound_enabled, sound_volume) in [(false, 37), (true, 0), (true, 100)] {
@@ -136,13 +143,15 @@ mod tests {
                 sound_enabled,
                 sound_volume,
                 piece_font: "宋体".into(),
+                player_side: Side::Black,
+                difficulty: Difficulty::Challenge,
             };
             write(&file, &settings).unwrap();
             assert_eq!(read(&file).unwrap(), settings);
             let json: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
             assert_eq!(
                 json,
-                serde_json::json!({"soundEnabled": sound_enabled, "soundVolume": sound_volume, "pieceFont": "宋体"})
+                serde_json::json!({"soundEnabled": sound_enabled, "soundVolume": sound_volume, "pieceFont": "宋体", "playerSide": "black", "difficulty": "挑战"})
             );
         }
         assert!(
@@ -162,8 +171,7 @@ mod tests {
             read(&file).unwrap(),
             Settings {
                 sound_enabled: false,
-                sound_volume: 100,
-                piece_font: String::new(),
+                ..Settings::default()
             }
         );
     }

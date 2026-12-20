@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from "vue";
+import { nextTick, ref } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import appIcon from "../../src-tauri/icons/128x128.png";
 import { difficultyLevels, type Difficulty, type GameOptions, type Side } from "../types/game";
 import SaveLibrary from "../components/SaveLibrary.vue";
+import { saveSettings, settings, settingsReady } from "../settings";
 const library = ref<InstanceType<typeof SaveLibrary>>();
 const emit = defineEmits<{ startGame: [options: GameOptions]; requestExit: [] }>();
 
@@ -12,10 +13,6 @@ const dialog = ref<HTMLDialogElement>();
 const panel = ref<"new" | "load" | "about">("new");
 const side = ref<Side>("red");
 const difficulty = ref<Difficulty>("入门");
-const difficultyIndex = computed({
-  get: () => difficultyLevels.indexOf(difficulty.value),
-  set: (value: number) => { difficulty.value = difficultyLevels[value]; },
-});
 const error = ref("");
 const githubUrl = "https://github.com/yin-hai-bo/move-wise";
 // 《百局象棋谱》七星聚会，初始局面，红先；谱载首着：炮二平四 (77 → 57)。
@@ -40,6 +37,11 @@ const pieces = [
 ];
 
 async function openPanel(value: typeof panel.value) {
+  if (value === "new") {
+    await settingsReady;
+    side.value = settings.value.playerSide;
+    difficulty.value = settings.value.difficulty;
+  }
   panel.value = value;
   error.value = "";
   await nextTick();
@@ -47,6 +49,9 @@ async function openPanel(value: typeof panel.value) {
 }
 
 function startGame() {
+  settings.value.playerSide = side.value;
+  settings.value.difficulty = difficulty.value;
+  saveSettings();
   dialog.value?.close();
   emit("startGame", { side: side.value, difficulty: difficulty.value });
 }
@@ -110,13 +115,17 @@ async function openGitHub(event: MouseEvent) {
         <fieldset><legend>执棋方</legend><div class="choices"><label v-for="option in [{ value: 'red', label: '执红 · 先手' }, { value: 'black', label: '执黑 · 后手' }]" :key="option.value" :class="{ selected: side === option.value }"><input v-model="side" type="radio" name="side" :value="option.value" />{{ option.label }}<span class="side-piece" :class="`side-piece-${option.value}`" aria-hidden="true">{{ option.value === 'red' ? '帅' : '将' }}</span></label></div></fieldset>
         <fieldset>
           <legend>陪练难度</legend>
-          <div class="difficulty-slider">
-            <input v-model.number="difficultyIndex" type="range" min="0" max="2" step="1" list="difficulty-ticks" aria-label="陪练难度" :aria-valuetext="difficulty" />
-            <datalist id="difficulty-ticks"><option v-for="(level, index) in difficultyLevels" :key="level" :value="index" /></datalist>
-            <div class="difficulty-labels" aria-hidden="true"><span v-for="level in difficultyLevels" :key="level" :class="{ selected: difficulty === level }">{{ level }}</span></div>
+          <div class="choices difficulty">
+            <label v-for="(level, index) in difficultyLevels" :key="level" :class="{ selected: difficulty === level }">
+              <input v-model="difficulty" type="radio" name="difficulty" :value="level" />
+              <svg width="16" height="16" aria-hidden="true">
+                <rect v-for="n in 3" :key="n" :x="(n - 1) * 6" :y="14 - n * 4" width="4" :height="n * 4" rx="1" fill="currentColor" :opacity="n <= index + 1 ? 1 : 0.2" />
+              </svg>
+              {{ level }}
+            </label>
           </div>
         </fieldset>
-        <p class="development-note">当前支持己方走棋，自动应手与分析功能尚未开放。</p><button class="modal-primary start-game" @click="startGame">开始对弈 →</button>
+        <button class="modal-primary start-game" @click="startGame">开始对弈 →</button>
       </template>
       <template v-else-if="panel === 'load'">
         <SaveLibrary ref="library" @load="emit('startGame', $event)" />

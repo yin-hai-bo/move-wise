@@ -80,10 +80,10 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .side-piece { display: inline-grid; place-items: center; flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%; font: 19px/1 var(--piece-font); background: radial-gradient(circle at 35% 30%, #f1dcb3, #c5a577); box-shadow: 0 2px 3px #0003, inset 0 0 0 2px #dcc399; }
 .side-piece-red { color: #a13c2e; border: 1px solid #a13c2e; }
 .side-piece-black { color: #293a32; border: 1px solid #293a32; }
-.difficulty-slider input { display: block; width: 100%; height: 24px; margin: 0; accent-color: #d5b785; cursor: pointer; }
-.difficulty-slider input:focus-visible { outline: 2px solid #e5c38a; outline-offset: 4px; border-radius: 3px; }
-.difficulty-labels { display: flex; justify-content: space-between; margin-top: 8px; color: #8c9981; font-size: 12px; }
-.difficulty-labels .selected { color: #e1c99d; }
+.difficulty label { position: relative; font-size: 13px; color: #b9c4b4; }
+.difficulty label:hover { border-color: #a29271; background: #d5b78510; }
+.difficulty label.selected { background: #c9ae7c20; border-color: #d5b785; }
+.difficulty input { position: absolute; opacity: 0; cursor: pointer; }
 .development-note { font-size: 11px; line-height: 1.8; color: #c0b18d; }
 .modal-primary, .modal-secondary { border-radius: 5px; padding: 12px 18px; font-size: 13px; border: 1px solid #c9ae7c; background: #d5b785; color: #1a271e; }
 .modal-primary:disabled { opacity: .5; cursor: not-allowed; width: 100%; }

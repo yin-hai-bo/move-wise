@@ -1,43 +1,20 @@
 <script setup lang="ts">
 import { ref, watchSyncEffect } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { applySoundSettings, playVolumePreview, type SoundSettings } from "../audio/feedback";
+import { applySoundSettings, playVolumePreview } from "../audio/feedback";
 
-type Settings = SoundSettings & { pieceFont: string };
+import { loading, saveSettings as save, settings, settingsError as error } from "../settings";
+
 const dialog = ref<HTMLDialogElement>();
-const settings = ref<Settings>({ soundEnabled: true, soundVolume: 100, pieceFont: "" });
 const fonts = ref<string[]>();
 const loadingFonts = ref(false);
 const fontError = ref("");
-const loading = ref(isTauri());
-const error = ref("");
-
-if (loading.value) {
-  invoke<Settings>("load_settings")
-    .then(value => { settings.value = value; })
-    .catch(() => { error.value = "无法读取设置，已使用默认值。"; })
-    .finally(() => { loading.value = false; });
-}
 
 watchSyncEffect(() => applySoundSettings(loading.value ? { soundEnabled: false, soundVolume: 0 } : settings.value));
 watchSyncEffect(() => {
   const font = settings.value.pieceFont;
   document.documentElement.style.setProperty("--piece-font", font ? `"${CSS.escape(font)}", var(--default-piece-font)` : "");
 });
-
-let writes = Promise.resolve();
-function save() {
-  if (!isTauri()) return;
-  const value = { ...settings.value };
-  writes = writes.then(async () => {
-    try {
-      await invoke("save_settings", { settings: value });
-      error.value = "";
-    } catch {
-      error.value = "设置未能保存，本次运行仍会生效。";
-    }
-  });
-}
 
 async function show() {
   dialog.value?.showModal();
