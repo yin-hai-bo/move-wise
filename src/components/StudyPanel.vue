@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { undoSteps } from "../chess/playMode";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
@@ -10,8 +11,8 @@ import { chineseMove } from "../chess/notation";
 import { hasOpponentMoveVariation, lastMoveContext, responseGuidance, scoreChange, scoreDropExplanation, scoreText, scoreView } from "../chess/commentary";
 import type { BoardPreview, EngineReplies, GameOptions, GameSnapshot, PositionAnalysis } from "../types/game";
 
-const props = defineProps<{ review: boolean; options: GameOptions; snapshot: GameSnapshot | null; positions: GameSnapshot[]; analyses: PositionAnalysis[]; candidates: EngineReplies | null; analysisBusy: boolean; analysisError: string; busy: boolean; error: string; status: string }>();
-const emit = defineEmits<{ preview: [position: BoardPreview | null]; analyze: [revision: number]; chooseReply: [movement: string]; makeMove: [movement: string]; undo: []; retry: [] }>();
+const props = defineProps<{ matchMode: boolean; review: boolean; options: GameOptions; snapshot: GameSnapshot | null; positions: GameSnapshot[]; analyses: PositionAnalysis[]; candidates: EngineReplies | null; analysisBusy: boolean; analysisError: string; busy: boolean; error: string; status: string }>();
+const emit = defineEmits<{ changeMode: [match: boolean]; preview: [position: BoardPreview | null]; analyze: [revision: number]; chooseReply: [movement: string]; makeMove: [movement: string]; undo: []; retry: [] }>();
 const revealed = ref(false);
 const annotation = ref<"response" | null>(null);
 const step = ref<number | null>(null);
@@ -19,7 +20,8 @@ const historyPly = ref<number | null>(null);
 const hoveredReply = ref<string | null>(null);
 const replyChoices = computed(() => props.candidates?.game_id === props.snapshot?.game_id && props.candidates?.revision === props.snapshot?.revision ? props.candidates?.choices ?? [] : []);
 const previewedReply = computed(() => replyChoices.value.find(choice => choice.movement === hoveredReply.value));
-const showReplyChoices = computed(() => !props.review && historyPly.value === null && props.snapshot?.result === "ongoing" && props.snapshot.turn !== props.options.side);
+const playingMatch = computed(() => props.matchMode && props.snapshot?.result === "ongoing");
+const showReplyChoices = computed(() => !props.matchMode && !props.review && historyPly.value === null && props.snapshot?.result === "ongoing" && props.snapshot.turn !== props.options.side);
 const revision = computed(() => historyPly.value ?? props.snapshot?.revision ?? 0);
 const waitingForFirstMove = computed(() => props.options.side === "red" && revision.value === 0);
 const position = computed(() => props.positions.find(position => position.revision === revision.value) ?? props.snapshot);
@@ -46,12 +48,12 @@ const preview = computed<BoardPreview | null>(() => {
   return { fen: base.fen, side: props.options.side, lastMove: base.moves[base.revision - 1], arrow: line.value[0]?.movement, label: "棋盘标注", readOnly: false };
 });
 watch(preview, value => emit("preview", value), { immediate: true });
-watch(() => [props.snapshot?.game_id, props.snapshot?.revision], () => { reset(); });
+watch(() => [props.snapshot?.game_id, props.snapshot?.revision, props.matchMode], () => { reset(); });
 watch(() => props.candidates, () => { hoveredReply.value = null; });
 watch(() => [props.snapshot?.game_id, revision.value, props.busy], () => {
   if (props.snapshot && (!props.busy || historyPly.value !== null)) emit("analyze", revision.value);
 }, { immediate: true });
-const statusText = computed(() => showReplyChoices.value ? previewedReply.value ? "应手预览 · 尚未落子" : props.busy ? "正在搜索电脑应手…" : "等待选择电脑应手" : preview.value ? `${preview.value.fen.split(" ")[1] === "w" ? "红方" : "黑方"}行棋` : props.status);
+const statusText = computed(() => playingMatch.value && props.busy && props.snapshot?.turn !== props.options.side ? "电脑思考中…" : showReplyChoices.value ? previewedReply.value ? "应手预览 · 尚未落子" : props.busy ? "正在搜索电脑应手…" : "等待选择电脑应手" : preview.value ? `${preview.value.fen.split(" ")[1] === "w" ? "红方" : "黑方"}行棋` : props.status);
 
 function reset() { revealed.value = false; annotation.value = null; step.value = null; historyPly.value = null; hoveredReply.value = null; }
 function showRecommendation() { revealed.value = true; }
@@ -193,16 +195,23 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
     <div class="game-meta">
       <span class="turn-dot" /><span>{{ statusText }}</span>
       <span v-if="props.review" class="game-setting">棋谱复盘</span><span v-else class="game-setting">你执{{ options.side === 'red' ? '红' : '黑' }} · {{ options.difficulty }}</span>
-      <button v-if="!props.review" class="undo-move" :disabled="busy || !snapshot?.revision" title="撤回最近一着，可连续悔棋至开局" @click="emit('undo')">
+      <button v-if="!props.review" class="undo-move" :disabled="busy || !snapshot || !undoSteps(snapshot, matchMode)" :title="matchMode ? '退回到你上次落子前' : '撤回最近一着，可连续悔棋至开局'" @click="emit('undo')">
         <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6 2.5 2.5 6 6 9.5M2.5 6h7a3.5 3.5 0 0 1 0 7H7" />
         </svg>
         悔棋
       </button>
     </div>
+    <div v-if="!props.review && snapshot?.result === 'ongoing'" class="mode-switch" role="group" aria-label="对弈模式">
+      <button v-for="match in [false, true]" :key="String(match)" type="button" :aria-pressed="matchMode === match"
+        :disabled="busy || historyPly !== null || step !== null" @click="emit('changeMode', match)">
+        {{ match ? '实战模式' : '学习模式' }}
+      </button>
+    </div>
     <div v-if="error" class="error-message" role="alert">{{ error }}<button v-if="!props.review && !busy && (!snapshot || snapshot.result === 'ongoing' && snapshot.turn !== options.side)" @click="emit('retry')">重试</button></div>
     <Teleport defer to="#board-evaluation">
-    <section class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
+    <div v-if="playingMatch" class="match-actions"><slot name="score-action" /></div>
+    <section v-else class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
       <div class="evaluation-heading"><div><span class="eyebrow">局势评分</span><h2>{{ analysisBusy && !analysis ? '正在分析…' : evaluation.label }}</h2></div><span class="score">{{ scoreOutcome(analysis) ?? evaluation.text }}</span></div>
       <ScoreHistory :snapshot="snapshot" :analyses="analyses" :revision="revision">
         <template #action><slot name="score-action" /></template>
@@ -222,14 +231,19 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
       </div>
     </section>
 
-    <section v-if="!waitingForFirstMove" class="explanation">
+    <section v-if="playingMatch" class="explanation">
+      <span class="eyebrow">{{ historyPly !== null ? '历史着法' : '最近着法' }}</span>
+      <div v-if="context" class="move-heading"><h2>{{ context.label }}</h2></div>
+      <p class="muted">电脑自动应手。切换到学习模式可查看评分和推荐着法。</p>
+    </section>
+    <section v-else-if="!waitingForFirstMove" class="explanation">
       <span class="eyebrow">{{ historyPly !== null ? '历史着法解读' : !context ? '开局思路' : playerTurn ? '对手这一步' : '你的这一步' }}</span>
       <div class="move-heading"><h2>{{ context?.label ?? '静候第一步' }}</h2></div>
       <p v-if="delta" class="muted">{{ delta }}（短时搜索估计）。</p>
       <p v-if="dropExplanation" class="muted">{{ dropExplanation }}</p>
       <button v-if="(dropExplanation || canPreviewOpponentVariation) && step === null" class="text-action" @click="startLine">预演参考变化 <span aria-hidden="true">→</span></button>
     </section>
-    <section v-if="!waitingForFirstMove && !showReplyChoices && position?.result === 'ongoing'" class="response-section">
+    <section v-if="!playingMatch && !waitingForFirstMove && !showReplyChoices && position?.result === 'ongoing'" class="response-section">
       <span class="eyebrow">{{ playerTurn ? '如何应对' : '对手可能的应对' }}</span>
       <p v-if="playerTurn && position.in_check" class="response-hint">当前被将军，必须先应将。</p>
       <p v-else-if="!analysis && analysisBusy" class="response-hint">正在分析当前局面…</p>
@@ -264,6 +278,11 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
 .study-content { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 4px 12px 0; scrollbar-width: thin; scrollbar-color: #59694a55 transparent; }
 button { border: 0; background: none; color: inherit; padding: 0; }
 button:disabled { cursor: default; opacity: .4; }
+.mode-switch { display: flex; margin-top: 14px; padding: 3px; border: 1px solid #b8a17144; border-radius: 6px; background: #10181155; }
+.mode-switch button { flex: 1; padding: 6px; border-radius: 4px; color: #a7b19e; font-size: 12px; }
+.mode-switch button:hover:not(:disabled) { color: #f1dbab; }
+.mode-switch button[aria-pressed="true"] { background: #cbb27c24; color: #ecd2a0; opacity: 1; }
+.match-actions { display: flex; justify-content: center; padding: 12px 0; }
 .game-meta { display: flex; align-items: center; gap: 7px; color: #c9d0bf; font-size: 11px; }
 .turn-dot { width: 5px; height: 5px; border-radius: 50%; background: #d5b77d; }
 .game-setting { margin-left: auto; color: #919f8b; font-size: 10px; }

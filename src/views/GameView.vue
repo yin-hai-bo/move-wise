@@ -6,6 +6,7 @@ import ChessBoard from "../components/ChessBoard.vue";
 import FinishEffect from "../components/FinishEffect.vue";
 import StudyPanel from "../components/StudyPanel.vue";
 import { replyArrows, finishReason, type FinishReason, moveSound, piecesFromFen, selectPiece, START_FEN } from "../chess/board";
+import { computerAction, undoSteps } from "../chess/playMode";
 import { playDeniedSound, playMoveSound } from "../audio/feedback";
 import type { BoardPreview, EngineReplies, GameOptions, LoadedGame, GameSnapshot, PositionAnalysis } from "../types/game";
 
@@ -14,6 +15,7 @@ const emit = defineEmits<{ back: [] }>();
 const files = ref<InstanceType<typeof GameFiles>>();
 const board = ref<InstanceType<typeof ChessBoard>>();
 const options = ref<GameOptions>(props.options);
+const matchMode = ref(false);
 const reviewing = computed(() => !!options.value.loaded?.review);
 const selectedPosition = computed(() => positions.value[studyPanel.value?.historyPly ?? snapshot.value?.revision ?? 0]);
 const snapshot = ref<GameSnapshot | null>(null);
@@ -30,7 +32,7 @@ const candidates = ref<EngineReplies | null>(null);
 const arrows = computed(() => {
   const replies = candidates.value;
   const state = snapshot.value;
-  if (!replies || !state || busy.value || reviewing.value || state.result !== "ongoing" ||
+  if (matchMode.value || !replies || !state || busy.value || reviewing.value || state.result !== "ongoing" ||
       state.turn === options.value.side || replies.game_id !== state.game_id || replies.revision !== state.revision ||
       (preview.value && preview.value.readOnly !== false)) return [];
   return replyArrows(replies.choices.map(choice => choice.movement), options.value.side);
@@ -44,7 +46,7 @@ const busy = ref(true);
 const error = ref("");
 let active = true;
 
-const canPlay = computed(() => !reviewing.value && (!preview.value || preview.value.readOnly === false) && !busy.value && snapshot.value?.result === "ongoing");
+const canPlay = computed(() => !reviewing.value && (!matchMode.value || snapshot.value?.turn === options.value.side) && (!preview.value || preview.value.readOnly === false) && !busy.value && snapshot.value?.result === "ongoing");
 const lastMove = computed(() => snapshot.value?.moves[snapshot.value.moves.length - 1]);
 const turnText = computed(() => {
   if (!snapshot.value) return busy.value ? "正在准备棋局…" : "棋局未连接";
@@ -98,29 +100,21 @@ async function animateMove(movement: string) {
   await board.value?.animateMove(movement);
 }
 
-async function engineTurn() {
+async function computerTurn(afterUndo = false) {
   const state = snapshot.value;
-  if (!active || reviewing.value || !state || state.result !== "ongoing" || state.turn === options.value.side) return;
-  busy.value = true;
-  error.value = "";
-  try {
-    const next = await invoke<GameSnapshot>("game_engine_move", { gameId: state.game_id, revision: state.revision });
-    if (active) await animateMove(next.moves[next.revision - 1]!);
-    if (active) acceptSnapshot(next);
-  } catch (cause) {
-    if (active) error.value = cause instanceof Error ? cause.message : String(cause);
-  } finally {
-    if (active) busy.value = false;
-  }
-}
-
-async function fetchReplies() {
-  const state = snapshot.value;
-  if (!active || reviewing.value || !state || state.result !== "ongoing" || state.turn === options.value.side) return;
+  if (!active || reviewing.value || !state) return;
+  const action = computerAction(state, matchMode.value, afterUndo);
+  if (!action) return;
   busy.value = true;
   error.value = "";
   candidates.value = null;
   try {
+    if (action === "move") {
+      const next = await invoke<GameSnapshot>("game_engine_move", { gameId: state.game_id, revision: state.revision });
+      if (active) await animateMove(next.moves[next.revision - 1]!);
+      if (active) acceptSnapshot(next);
+      return;
+    }
     const result = await invoke<EngineReplies>("game_engine_candidates", { gameId: state.game_id, revision: state.revision });
     if (active && snapshot.value?.game_id === result.game_id && snapshot.value.revision === result.revision) candidates.value = result;
   } catch (cause) {
@@ -130,9 +124,16 @@ async function fetchReplies() {
   }
 }
 
+function changeMode(match: boolean) {
+  if (busy.value || reviewing.value || match === matchMode.value) return;
+  matchMode.value = match;
+  selected.value = null;
+  void computerTurn();
+}
+
 async function chooseReply(movement: string) {
   const state = snapshot.value;
-  if (busy.value || !state || !candidates.value?.choices.some(choice => choice.movement === movement)) return;
+  if (matchMode.value || busy.value || !state || !candidates.value?.choices.some(choice => choice.movement === movement)) return;
   busy.value = true;
   error.value = "";
   try {
@@ -155,20 +156,24 @@ async function undoMove() {
   analysisError.value = "";
   error.value = "";
   try {
-    const next = await invoke<GameSnapshot>("game_undo_move", { gameId: state.game_id, revision: state.revision });
-    const move = state.moves[state.revision - 1]!;
-    if (active) await animateMove(move.slice(2) + move.slice(0, 2));
-    if (!active) {
-      void invoke("game_end", { gameId: next.game_id }).catch(() => {});
-      return;
+    const steps = undoSteps(state, matchMode.value);
+    for (let index = 0; index < steps; index++) {
+      const current = snapshot.value!;
+      const next = await invoke<GameSnapshot>("game_undo_move", { gameId: current.game_id, revision: current.revision });
+      const move = current.moves[current.revision - 1]!;
+      if (active) await animateMove(move.slice(2) + move.slice(0, 2));
+      if (!active) {
+        void invoke("game_end", { gameId: next.game_id }).catch(() => {});
+        return;
+      }
+      positions.value = positions.value.filter(position => position.revision < next.revision).map(position => ({ ...position, game_id: next.game_id }));
+      loadedThrough = Math.min(loadedThrough, next.revision);
+      analyses.value = analyses.value.filter(analysis => analysis.revision <= next.revision).map(analysis => ({ ...analysis, game_id: next.game_id }));
+      preview.value = null;
+      selected.value = null;
+      acceptSnapshot(next, "undo");
     }
-    positions.value = positions.value.filter(position => position.revision < next.revision).map(position => ({ ...position, game_id: next.game_id }));
-    loadedThrough = Math.min(loadedThrough, next.revision);
-    analyses.value = analyses.value.filter(analysis => analysis.revision <= next.revision).map(analysis => ({ ...analysis, game_id: next.game_id }));
-    preview.value = null;
-    selected.value = null;
-    acceptSnapshot(next, "undo");
-    await fetchReplies();
+    if (!matchMode.value) await computerTurn(true);
   } catch (cause) {
     if (active) error.value = cause instanceof Error ? cause.message : String(cause);
   } finally {
@@ -178,7 +183,7 @@ async function undoMove() {
 
 function retryGame() {
   if (!snapshot.value) return startGame();
-  return fetchReplies();
+  return computerTurn();
 }
 
 async function startGame() {
@@ -195,7 +200,7 @@ async function startGame() {
     loadedThrough = -1;
     analyses.value = [];
     acceptSnapshot(state);
-    await engineTurn();
+    await computerTurn();
   } catch (cause) {
     if (active) error.value = cause instanceof Error ? cause.message : String(cause);
   } finally {
@@ -204,6 +209,7 @@ async function startGame() {
 }
 let loadedThrough = -1;
 async function restore(loaded: LoadedGame) {
+  matchMode.value = false;
   const state = loaded.history[loaded.history.length - 1];
   options.value = { side: state.player_side, difficulty: loaded.difficulty ?? "入门", loaded };
   positions.value = loaded.history.slice(0, -1);
@@ -213,7 +219,7 @@ async function restore(loaded: LoadedGame) {
   error.value = loaded.unknown ? "原难度无法识别，请在续弈时重新选择。" : "";
   acceptSnapshot(state);
   busy.value = false;
-  if (!loaded.review) await engineTurn();
+  if (!loaded.review) await computerTurn();
 }
 onMounted(() => props.options.loaded ? restore(props.options.loaded) : startGame());
 onUnmounted(() => {
@@ -269,7 +275,7 @@ async function makeMove(movement: string, dragged = false) {
     if (active) {
       acceptSnapshot(next);
       selected.value = null;
-      await fetchReplies();
+      await computerTurn();
     }
   } catch (cause) {
     if (active) error.value = cause instanceof Error ? cause.message : String(cause);
@@ -300,7 +306,7 @@ async function makeMove(movement: string, dragged = false) {
       </section>
 
       <aside class="study-panel" aria-label="棋局与学习信息">
-        <StudyPanel ref="studyPanel" :review="reviewing" :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame">
+        <StudyPanel ref="studyPanel" :match-mode="matchMode" @change-mode="changeMode" :review="reviewing" :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame">
           <template #score-action>
             <button class="return-home" @click="files?.leave('home')">
               <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
