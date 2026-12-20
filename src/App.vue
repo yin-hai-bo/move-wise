@@ -8,6 +8,7 @@ import HomeView from "./views/HomeView.vue";
 import GameView from "./views/GameView.vue";
 import type { GameOptions } from "./types/game";
 
+defineProps<{ debug: boolean }>();
 const game = ref<GameOptions | null>(null);
 const gameView = ref<InstanceType<typeof GameView>>();
 const exitDialog = ref<InstanceType<typeof ExitDialog>>();
@@ -24,7 +25,7 @@ if (isTauri()) {
 </script>
 
 <template>
-  <WindowTitleBar @request-close="requestExit" />
+  <WindowTitleBar :debug="debug" @request-close="requestExit" />
   <GameView v-if="game" ref="gameView" :options="game" @back="game = null" />
   <HomeView v-else @start-game="game = $event" @request-exit="requestExit" />
   <ExitDialog ref="exitDialog" />

@@ -8,9 +8,11 @@ export interface BoardPiece {
   text: string;
 }
 
-export function isCheckmatingMove(previous: GameSnapshot | null, current: GameSnapshot) {
-  return current.reason === "checkmate" && previous?.game_id === current.game_id
-    && previous.revision + 1 === current.revision;
+export type FinishReason = "checkmate" | "stalemate";
+
+export function finishReason(previous: GameSnapshot | null, current: GameSnapshot): FinishReason | null {
+  if (!previous || previous.game_id !== current.game_id || previous.revision + 1 !== current.revision) return null;
+  return current.reason === "checkmate" || current.reason === "stalemate" ? current.reason : null;
 }
 
 export function selectPiece(square: string, selected: string | null, legalMoves: string[]) {

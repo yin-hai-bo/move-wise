@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import { displayPoint, moveAtPoint, piecesFromFen, squareAtPoint } from "../chess/board";
 import type { Side } from "../types/game";
 
 const props = defineProps<{ side: Side; moveSide?: Side; fen: string; selected: string | null; legalMoves: string[]; interactive: boolean; lastMove?: string; annotationMove?: string; markedSquares?: string[] }>();
 const emit = defineEmits<{ squareClick: [square: string]; pieceDrop: [movement: string | null] }>();
+const id = useId();
 const board = ref<SVGSVGElement>();
 const drag = ref<{ pointerId: number; square: string; startX: number; startY: number; offsetX: number; offsetY: number; x: number; y: number; moving: boolean } | null>(null);
 let suppressClick = false;
@@ -132,12 +133,12 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
 <template>
   <svg ref="board" class="playing-board" :class="{ interactive, dragging: drag?.moving }" viewBox="0 0 540 600" role="group" :aria-label="`象棋棋盘，${side === 'red' ? '红' : '黑'}方在下`" @click="clickBoard" @pointerdown="pointerDown" @pointermove="pointerMove" @pointerup="pointerUp" @pointercancel="cancelDrag" @lostpointercapture="cancelDrag">
     <defs>
-      <linearGradient id="board-wood" x2="1" y2="1"><stop stop-color="#e9d4a8" /><stop offset="1" stop-color="#c8ab78" /></linearGradient>
-      <radialGradient id="game-piece"><stop stop-color="#fff1d4" /><stop offset="1" stop-color="#dcc297" /></radialGradient>
-      <marker id="coach-arrow-head" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#467b76" /></marker>
+      <linearGradient :id="id + 'board-wood'" x2="1" y2="1"><stop stop-color="#e9d4a8" /><stop offset="1" stop-color="#c8ab78" /></linearGradient>
+      <radialGradient :id="id + 'game-piece'"><stop stop-color="#fff1d4" /><stop offset="1" stop-color="#dcc297" /></radialGradient>
+      <marker :id="id + 'coach-arrow-head'" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#467b76" /></marker>
     </defs>
     <rect x="2" y="2" width="536" height="596" rx="12" fill="#5f5139" />
-    <rect x="8" y="8" width="524" height="584" rx="8" fill="url(#board-wood)" />
+    <rect x="8" y="8" width="524" height="584" rx="8" :fill="`url(#${id}board-wood)`" />
     <rect x="38" y="50" width="464" height="512" class="outer-line" />
     <g class="grid-lines">
       <path v-for="row in 10" :key="`row-${row}`" :d="`M46 ${58 + (row - 1) * 55} H494`" />
@@ -159,14 +160,14 @@ const marks = [{ x: 1, y: 2 }, { x: 7, y: 2 }, { x: 1, y: 7 }, { x: 7, y: 7 },
     <g v-for="piece in displayedPieces" :key="piece.square" class="chess-piece" :class="[piece.side, { lifted: piece.square === pickedSquare }]" :data-side="piece.side" :data-row="piece.row" :data-column="piece.column" :transform="pieceTransform(piece)">
       <ellipse v-if="piece.square === pickedSquare" cy="6" rx="22" ry="7" class="lift-shadow" />
       <g class="piece-body">
-        <circle r="24" fill="url(#game-piece)" stroke="#a18456" />
+        <circle r="24" :fill="`url(#${id}game-piece)`" stroke="#a18456" />
         <circle r="20" class="piece-outline" />
         <text text-anchor="middle" dominant-baseline="central">{{ piece.text }}</text>
       </g>
     </g>
     <circle v-for="square in targets" :key="`target-${square}`" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" :r="pieces.some(piece => piece.square === square) ? 26 : 6" class="legal-target" :class="{ capture: pieces.some(piece => piece.square === square) }" />
     <circle v-for="square in squares" :key="square" class="square-hit" :class="{ actionable: canFocus(square) }" :cx="displayPoint(square, side).x" :cy="displayPoint(square, side).y" r="26" :data-square="square" :role="canFocus(square) ? 'button' : undefined" :tabindex="canFocus(square) ? 0 : undefined" :aria-label="canFocus(square) ? squareLabel(square) : undefined" @keydown.enter.prevent="activateSquare(square)" @keydown.space.prevent="activateSquare(square)" />
-    <line v-if="annotation" v-bind="annotation" class="coach-arrow" marker-end="url(#coach-arrow-head)" />
+    <line v-if="annotation" v-bind="annotation" class="coach-arrow" :marker-end="`url(#${id}coach-arrow-head)`" />
     <slot />
   </svg>
 </template>

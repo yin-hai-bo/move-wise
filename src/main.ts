@@ -16,7 +16,7 @@ async function bootstrap() {
   installWindowPolicy(debug);
   const label = isTauri() ? getCurrentWindow().label : "main";
   const view = label === linePreviewWindow ? LinePreviewView : label === moveHistoryWindow ? MoveHistoryView : App;
-  createApp(view).mount("#app");
+  createApp(view, view === App ? { debug } : null).mount("#app");
 }
 
 void bootstrap();

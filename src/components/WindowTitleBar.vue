@@ -2,7 +2,10 @@
 import { ref } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import DebugPanel from "./DebugPanel.vue";
 
+defineProps<{ debug: boolean }>();
+const debugging = ref(false);
 const desktop = isTauri();
 defineEmits<{ requestClose: [] }>();
 const error = ref("");
@@ -27,6 +30,7 @@ function dragWindow(event: MouseEvent) {
 <template>
   <header class="window-titlebar" @mousedown="dragWindow" @dblclick.prevent>
     <div class="window-title"><span class="window-title-text"><span class="window-title-chinese">弈知</span><span class="window-title-english">MOVE WISE</span></span></div>
+    <button v-if="debug" class="debug-button" @click="debugging = true">开发调试</button>
     <span v-if="error" class="window-error" role="alert">{{ error }}</span>
     <div class="window-controls">
       <button class="window-button" aria-label="最小化窗口" title="最小化" :disabled="!desktop" @click="windowAction('minimize')">
@@ -37,6 +41,7 @@ function dragWindow(event: MouseEvent) {
       </button>
     </div>
   </header>
+  <DebugPanel v-if="debug && debugging" @close="debugging = false" />
 </template>
 
 <style scoped>
@@ -45,6 +50,8 @@ function dragWindow(event: MouseEvent) {
 .window-title-text { display: flex; align-items: flex-end; gap: 10px; line-height: 1; }
 .window-title-chinese { color: #d5bd92; font-size: 17px; font-weight: 500; letter-spacing: 3px; }
 .window-title-english { padding-bottom: 1px; font-size: 9px; letter-spacing: 1.8px; color: #778574; }
+.debug-button { margin-left: 16px; padding: 3px 9px; border: 1px solid #b8a17155; border-radius: 4px; color: #dfc99d; background: transparent; font-size: 12px; }
+.debug-button:hover { background: #d7bd8914; }
 .window-error { margin-left: auto; color: #e8aa92; font-size: 11px; }
 .window-controls { display: flex; align-items: center; gap: 4px; margin-left: auto; }
 .window-button { display: grid; place-items: center; width: 36px; height: 30px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #95a38d; }

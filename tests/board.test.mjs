@@ -1,16 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { displayPoint, isCheckmatingMove, moveAtPoint, piecesFromFen, selectPiece, squareAtPoint, START_FEN } from "../src/chess/board.ts";
+import { displayPoint, finishReason, moveAtPoint, piecesFromFen, selectPiece, squareAtPoint, START_FEN } from "../src/chess/board.ts";
 
-test("checkmate feedback only fires on the next move of the same game", () => {
+test("only a new checkmate or stalemate triggers the corresponding board effect", () => {
   const before = { game_id: 1, revision: 14 };
-  const mate = { game_id: 1, revision: 15, reason: "checkmate" };
-  assert.equal(isCheckmatingMove(before, mate), true);
-  assert.equal(isCheckmatingMove(null, mate), false);
-  assert.equal(isCheckmatingMove(mate, mate), false);
-  assert.equal(isCheckmatingMove(before, { ...mate, game_id: 2 }), false);
-  for (const reason of ["none", "stalemate", "rule"]) {
-    assert.equal(isCheckmatingMove(before, { ...mate, reason, in_check: true }), false);
+  for (const reason of ["checkmate", "stalemate"]) {
+    const end = { game_id: 1, revision: 15, reason, in_check: reason === "checkmate" };
+    assert.equal(finishReason(before, end), reason);
+    assert.equal(finishReason(null, end), null);
+    assert.equal(finishReason(end, end), null);
+    assert.equal(finishReason(before, { ...end, game_id: 2 }), null);
+    assert.equal(finishReason(before, { ...end, revision: 13 }), null);
+  }
+  for (const reason of ["none", "rule"]) {
+    assert.equal(finishReason(before, { ...before, revision: 15, reason, in_check: true }), null);
   }
 });
 
