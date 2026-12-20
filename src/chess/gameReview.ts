@@ -12,6 +12,25 @@ export interface Mistake {
   loss: number;
 }
 
+export interface ReviewMark {
+  symbol: "?!" | "?" | "??";
+  label: string;
+  reason: string;
+}
+
+export type ReviewMarks = Record<number, ReviewMark>;
+
+// Index all confirmed mistakes by the ply played, before limiting the summary.
+export function reviewMarks(confirmed: Mistake[]): ReviewMarks {
+  const marks: ReviewMarks = {};
+  for (const { ply, reason, priority, loss } of confirmed) {
+    if (priority > 1 || loss >= 300) marks[ply] = { symbol: "??", label: "严重失误", reason };
+    else if (loss >= 200) marks[ply] = { symbol: "?", label: "失误", reason };
+    else if (loss >= 100) marks[ply] = { symbol: "?!", label: "不够准确", reason };
+  }
+  return marks;
+}
+
 // Scores are stored from the player's perspective. Compare both positions from
 // the mover's perspective, keeping forced outcomes separate from centipawns.
 function assessment(position: PositionAnalysis, mover: Side) {

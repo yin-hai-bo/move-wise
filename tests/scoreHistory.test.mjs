@@ -88,3 +88,9 @@ test("mate and terminal results use victory or defeat in the player's perspectiv
   assert.equal(scoreOutcome(draw), "和棋");
   assert.equal(scoreHistory({ ...snapshot, revision: 1 }, [draw]).points[0].value, null);
 });
+
+test("chart labels distinguish the position score from the verified loss", () => {
+  const mark = { symbol: "?", label: "失误", reason: "下降 2.15 分" };
+  assert.equal(scoreLabel(2, "马８进７", analysis(2, 40), mark),
+    "第 2 步 · 黑方 马８进７ · +0.40 · ? 失误（复核：下降 2.15 分）");
+});

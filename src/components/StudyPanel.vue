@@ -15,6 +15,7 @@ import type { BoardPreview, EngineReplies, GameOptions, GameSnapshot, PositionAn
 
 const props = defineProps<{ matchMode: boolean; review: boolean; options: GameOptions; snapshot: GameSnapshot | null; positions: GameSnapshot[]; analyses: PositionAnalysis[]; candidates: EngineReplies | null; analysisBusy: boolean; analysisError: string; busy: boolean; error: string; status: string }>();
 const emit = defineEmits<{ analyzed: [item: PositionAnalysis]; changeMode: [match: boolean]; preview: [position: BoardPreview | null]; analyze: [revision: number]; chooseReply: [movement: string]; makeMove: [movement: string]; undo: []; retry: [] }>();
+const gameReview = ref<InstanceType<typeof GameReview>>();
 const reviewRunning = ref(false);
 const revealed = ref(false);
 const annotation = ref<"response" | null>(null);
@@ -118,6 +119,7 @@ const moveHistory = computed(() => ({
   gameId: props.snapshot?.game_id ?? null,
   moves: moves.value.map((_, index) => moveLabel(index)),
   selectedPly: revision.value,
+  marks: gameReview.value?.marks ?? {},
 }));
 
 function publishHistory() {
@@ -215,7 +217,7 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
       </button>
     </div>
     <div v-if="error" class="error-message" role="alert">{{ error }}<button v-if="!props.review && !busy && (!snapshot || snapshot.result === 'ongoing' && snapshot.turn !== options.side)" @click="emit('retry')">重试</button></div>
-    <GameReview v-if="snapshot && showGameReview(snapshot, props.review, matchMode)"
+    <GameReview ref="gameReview" v-if="snapshot && showGameReview(snapshot, props.review, matchMode)"
       :key="`${snapshot.game_id}-${snapshot.revision}`" :game="snapshot" :moves="moveHistory.moves" :analyses="analyses"
       :loaded-through="options.loaded ? options.loaded.history.length - 1 : -1"
       :busy="busy || analysisBusy" :selected="historyPly" @review="review"
@@ -224,7 +226,7 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
     <div v-if="playingMatch" class="match-actions"><slot name="score-action" /></div>
     <section v-else class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
       <div class="evaluation-heading"><div><span class="eyebrow">局势评分</span><h2>{{ analysisBusy && !analysis ? '正在分析…' : evaluation.label }}</h2></div><span class="score">{{ scoreOutcome(analysis) ?? evaluation.text }}</span></div>
-      <ScoreHistory :moves="moveHistory.moves" :busy="busy" @review="review" :snapshot="snapshot" :analyses="analyses" :revision="revision">
+      <ScoreHistory :marks="moveHistory.marks" :moves="moveHistory.moves" :busy="busy" @review="review" :snapshot="snapshot" :analyses="analyses" :revision="revision">
         <template #action><slot name="score-action" /></template>
       </ScoreHistory>
     </section>

@@ -1,4 +1,5 @@
 import { scoreText } from "./commentary.ts";
+import type { ReviewMark } from "./gameReview";
 import type { GameSnapshot, PositionAnalysis } from "../types/game";
 
 export function scoreOutcome(analysis: PositionAnalysis | undefined) {
@@ -9,9 +10,10 @@ export function scoreOutcome(analysis: PositionAnalysis | undefined) {
   return null;
 }
 
-export function scoreLabel(revision: number, move: string, analysis?: PositionAnalysis) {
+export function scoreLabel(revision: number, move: string, analysis?: PositionAnalysis, mark?: ReviewMark) {
   const score = analysis?.score ? scoreText(analysis.score) : scoreOutcome(analysis) ?? "暂无评分";
-  return `第 ${revision} 步 · ${revision % 2 ? "红方" : "黑方"} ${move} · ${score}`;
+  const label = `第 ${revision} 步 · ${revision % 2 ? "红方" : "黑方"} ${move} · ${score}`;
+  return mark ? `${label} · ${mark.symbol} ${mark.label}（复核：${mark.reason}）` : label;
 }
 
 export function reviewTarget(key: string, revision: number, count: number) {

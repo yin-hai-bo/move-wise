@@ -3,7 +3,7 @@ import { onUnmounted, ref, watch } from "vue";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { moveHistoryEvents, type MoveHistory } from "../moveHistory";
 
-const history = ref<MoveHistory>({ gameId: null, moves: [], selectedPly: null });
+const history = ref<MoveHistory>({ gameId: null, moves: [], marks: {}, selectedPly: null });
 const historyList = ref<HTMLDivElement>();
 const unlisten = listen<MoveHistory>(moveHistoryEvents.update, event => { history.value = event.payload; });
 void unlisten.then(() => emitTo("main", moveHistoryEvents.ready));
@@ -38,6 +38,9 @@ function close() {
       <button type="button" :aria-current="history.selectedPly === 0 || undefined" @click="review(0)">初始局面</button>
       <button v-for="(move, index) in history.moves" :key="index" type="button" :aria-current="history.selectedPly === index + 1 || undefined" @click="review(index + 1)">
         <span>{{ Math.floor(index / 2) + 1 }}. {{ index % 2 === 0 ? '红方' : '黑方' }}</span>
+        <span v-if="history.marks[index + 1]" class="rating" :title="history.marks[index + 1].reason">
+          {{ history.marks[index + 1].symbol }} {{ history.marks[index + 1].label }}
+        </span>
         <span>{{ move }}</span>
       </button>
     </div>
@@ -58,6 +61,7 @@ button { border: 0; border-radius: 3px; background: transparent; color: #dfc99d;
   .history-list { scroll-behavior: smooth; }
 }
 .history-list button { display: flex; justify-content: space-between; width: 100%; padding: 9px 8px; font-size: 13px; }
+.rating { color: #e4ae77; font-size: 12px; }
 .history-list button > span:first-child { color: #a9b59f; }
 button:hover, button[aria-current="true"] { background: #cbb27c26; }
 button:focus-visible { outline-offset: -2px; }

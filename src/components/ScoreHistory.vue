@@ -1,18 +1,20 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { reviewTarget, scoreHistory, scoreLabel, scoreOutcome } from "../chess/scoreHistory";
+import type { ReviewMarks } from "../chess/gameReview";
 import type { GameSnapshot, PositionAnalysis } from "../types/game";
 
-const props = defineProps<{ snapshot: GameSnapshot | null; analyses: PositionAnalysis[]; revision: number; moves: string[]; busy: boolean }>();
+const props = defineProps<{ marks: ReviewMarks; snapshot: GameSnapshot | null; analyses: PositionAnalysis[]; revision: number; moves: string[]; busy: boolean }>();
 const emit = defineEmits<{ review: [revision: number] }>();
 const scroller = ref<HTMLDivElement>();
 const history = computed(() => scoreHistory(props.snapshot, props.analyses));
 const width = computed(() => Math.max(480, history.value.points.length * 16 + 24));
 const x = (index: number) => 20 + index * 16;
-const height = (value: number) => Math.abs(value) / history.value.limit * 32;
+const barHeight = computed(() => Object.keys(props.marks).length ? 28 : 32);
+const height = (value: number) => Math.abs(value) / history.value.limit * barHeight.value;
 
 const labels = computed(() => history.value.points.map((point, index) =>
-  scoreLabel(point.revision, props.moves[index], point.analysis)));
+  scoreLabel(point.revision, props.moves[index], point.analysis, props.marks[point.revision])));
 
 function column(revision: number) {
   return scroller.value?.querySelector<SVGGElement>(`[data-ply="${revision}"]`);
@@ -47,6 +49,7 @@ watch([scroller, () => props.revision], () => {
           <rect v-if="point.value !== null && point.value !== 0" :x="x(index) - 5" :y="point.value > 0 ? 42 - height(point.value) : 42" width="10" :height="height(point.value)" :class="point.value > 0 ? 'positive' : 'negative'" />
           <text v-else-if="point.outcome" :x="x(index)" :y="point.outcome === '失败' ? 65 : 25" class="outcome">{{ point.outcome }}</text>
           <line v-else-if="!scoreOutcome(point.analysis)" :x1="x(index) - 3" :x2="x(index) + 3" y1="42" y2="42" :class="point.value === 0 ? 'neutral' : 'pending'" />
+          <text v-if="marks[point.revision]" :x="x(index)" y="10" class="rating">{{ marks[point.revision].symbol }}</text>
           <circle v-if="point.revision === revision" :cx="x(index)" cy="82" r="2" class="selection" />
           <text v-if="index === 0 || point.revision % 10 === 0 || index === history.points.length - 1" :x="x(index)" y="96" class="step-label">{{ point.revision }}</text>
         </g>
@@ -80,6 +83,7 @@ svg { display: block; min-width: 100%; height: 100px; overflow: visible; }
 .pending { stroke: #687562; stroke-dasharray: 2 2; }
 .outcome, .step-label { fill: #98a58e; text-anchor: middle; font: 10px "Segoe UI", "Microsoft YaHei", sans-serif; }
 .outcome { fill: #d9c292; }
+.rating { fill: #f0bb82; text-anchor: middle; font: bold 11px "Segoe UI", sans-serif; }
 .selection { fill: #d9c292; }
 .chart-caption { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; flex-shrink: 0; gap: 5px; margin-top: 2px; color: #82917b; font-size: 10px; line-height: 14px; }
 .positive-key { color: #ca7068; }

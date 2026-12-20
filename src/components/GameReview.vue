@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { invoke } from "@tauri-apps/api/core";
-import { analyzeGame, matchingPosition, topMistakes, type Mistake } from "../chess/gameReview";
+import { analyzeGame, matchingPosition, reviewMarks, topMistakes, type Mistake } from "../chess/gameReview";
 import type { GameSnapshot, PositionAnalysis } from "../types/game";
 
 const props = defineProps<{
@@ -11,6 +11,8 @@ const props = defineProps<{
 const emit = defineEmits<{ running: [value: boolean]; analyzed: [item: PositionAnalysis]; review: [ply: number] }>();
 const side = ref(props.game.player_side);
 const results = ref<Mistake[] | null>(null);
+const marks = computed(() => reviewMarks(results.value ?? []));
+defineExpose({ marks });
 const shown = computed(() => topMistakes(results.value ?? [], side.value));
 const regular = new Map<number, PositionAnalysis>();
 const deep = new Map<number, PositionAnalysis>();
@@ -86,7 +88,8 @@ onBeforeUnmount(() => {
         <p>按复核结果排序，点击回到落子前。</p>
         <button v-for="item in shown" :key="item.ply" class="mistake" :disabled="busy"
           :aria-current="selected === item.ply - 1 || undefined" @click="emit('review', item.ply - 1)">
-          <span>第 {{ item.ply }} 步 · {{ moves[item.ply - 1] }}</span><span>{{ item.reason }}</span>
+          <span>第 {{ item.ply }} 步 · {{ moves[item.ply - 1] }}</span>
+          <span>{{ marks[item.ply].symbol }} {{ marks[item.ply].label }}<small>{{ item.reason }}</small></span>
         </button>
       </template>
     </template>
@@ -109,6 +112,8 @@ button:disabled { opacity: .5; cursor: default; }
 button:hover:not(:disabled), [aria-pressed="true"], [aria-current] { background: #cbb27c20; border-color: #cbb27c; }
 p { margin: 8px 0 0; color: #a0af96; font-size: 12px; line-height: 1.6; }
 .mistake { margin: 7px 0 0; width: 100%; padding: 9px; }
+.mistake span:last-child { text-align: right; }
+.mistake small { display: block; margin-top: 3px; color: #b8c3ab; font-size: 11px; }
 .mistake span:last-child, [role="alert"] { color: #e09483; }
 progress { width: 100%; height: 6px; accent-color: #cbb27c; }
 </style>

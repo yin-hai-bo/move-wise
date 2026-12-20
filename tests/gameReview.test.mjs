@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeGame, matchingPosition, mistake, showGameReview, topMistakes } from "../src/chess/gameReview.ts";
+import { analyzeGame, matchingPosition, mistake, reviewMarks, showGameReview, topMistakes } from "../src/chess/gameReview.ts";
 
 test("whole-game analysis is available after one study move, at match end and throughout review", () => {
   const opening = { revision: 0, result: "ongoing" };
@@ -73,6 +73,7 @@ test("review checks both sides of suspected moves, sharing adjacent positions an
   assert.equal(regular.get(5).score.value, -125);
   assert.equal(deep.get(5).score.value, -147);
   assert.deepEqual(result.map(item => [item.ply, item.loss]), [[5, 161]]);
+  assert.deepEqual(reviewMarks(result), { 5: { symbol: "?!", label: "不够准确", reason: "下降 1.61 分" } });
 });
 
 test("cancel discards late results and resume skips completed positions", async () => {
@@ -117,4 +118,27 @@ test("retry after a failed verification only searches unfinished positions", asy
   assert.equal((await run())[0].ply, 5);
   assert.deepEqual(calls, [4, 5, 5]);
   assert.deepEqual(stages.at(-1), ["复核局面", 2, 2]);
+});
+
+test("review grades use confirmed loss boundaries and retain moves outside the top three", () => {
+  const items = [99, 100, 199, 200, 299, 300].map((loss, i) =>
+    ({ ply: i + 1, priority: 1, side: "red", loss, reason: "普通掉分" }));
+  const marks = reviewMarks(items);
+  assert.deepEqual(reviewMarks([]), {});
+  assert.equal(marks[1], undefined);
+  assert.deepEqual(items.slice(1).map(item => marks[item.ply].symbol), ["?!", "?!", "?", "?", "??"]);
+  assert.equal(marks[2].label, "不够准确");
+  assert.equal(marks[4].label, "失误");
+  assert.equal(marks[6].label, "严重失误");
+});
+
+test("missed mate, allowing mate and losing by rule are severe even without centipawn loss", () => {
+  const before = position(0, 0);
+  for (const item of [
+    mistake(position(0, 0, mate(3)), position(1, 0)),
+    mistake(before, position(1, 0, mate(-2))),
+    mistake(before, position(1, 0, { result: "black_win", score: null })),
+  ]) {
+    assert.deepEqual(reviewMarks([item])[1], { symbol: "??", label: "严重失误", reason: item.reason });
+  }
 });
