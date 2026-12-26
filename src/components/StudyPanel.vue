@@ -7,7 +7,7 @@ import GameReview from "./GameReview.vue";
 import { showGameReview } from "../chess/gameReview";
 import ScoreHistory from "./ScoreHistory.vue";
 import { moveHistoryEvents, moveHistoryWindow } from "../moveHistory";
-import { linePreviewEvents, linePreviewWindow, type LinePreview } from "../linePreview";
+import { compareLines, type Branch, linePreviewEvents, linePreviewWindow, type LinePreview } from "../linePreview";
 import { scoreOutcome } from "../chess/scoreHistory";
 import { chineseMove } from "../chess/notation";
 import { hasOpponentMoveVariation, lastMoveContext, responseGuidance, scoreChange, scoreDropExplanation, scoreText, scoreView } from "../chess/commentary";
@@ -35,6 +35,33 @@ const guidance = computed(() => responseGuidance(analysis.value));
 const context = computed(() => position.value ? lastMoveContext(position.value, props.positions.find(before => before.revision === revision.value - 1)) : null);
 const moves = computed(() => props.snapshot?.moves ?? []);
 const line = computed(() => analysis.value?.line ?? []);
+const mistakePly = ref<number | null>(null);
+const comparePly = computed(() => mistakePly.value ?? Math.max(1, revision.value));
+const comparisonPair = computed(() => {
+  if (playingMatch.value || reviewRunning.value || props.analysisBusy || props.busy || !moves.value.length) return null;
+  const ply = comparePly.value;
+  const before = gameReview.value?.verified(ply - 1);
+  const after = gameReview.value?.verified(ply);
+  if (before && after) return { before, after };
+  const find = (n: number) => props.analyses.find(item => item.game_id === props.snapshot?.game_id && item.revision === n);
+  return { before: find(ply - 1), after: find(ply) };
+});
+const comparison = computed(() => {
+  const pair = comparisonPair.value;
+  return pair?.before && pair.after ? compareLines(pair.before, pair.after) : null;
+});
+const branch = ref<Branch | null>(null);
+const activeComparison = computed(() => branch.value ? comparison.value : null);
+const variation = computed(() => branch.value && activeComparison.value ? activeComparison.value[branch.value] : null);
+const frames = computed(() => variation.value?.frames ?? line.value);
+watch(step, value => { if (value === null) branch.value = null; }, { flush: "sync" });
+
+function selectBranch(value: Branch) {
+  if (!comparison.value) return;
+  branch.value = value;
+  startLine();
+}
+
 const playerTurn = computed(() => position.value?.turn === props.options.side);
 const canAdoptRecommendation = computed(() => !props.review && !props.busy && historyPly.value === null && props.snapshot?.result === "ongoing" && props.snapshot.turn === props.options.side && analysis.value?.revision === props.snapshot.revision && props.snapshot.legal_moves.includes(line.value[0]?.movement ?? ""));
 const previousAnalysis = computed(() => props.analyses.find(before => before.revision === revision.value - 1));
@@ -42,10 +69,17 @@ const delta = computed(() => scoreChange(previousAnalysis.value, analysis.value)
 const dropExplanation = computed(() => scoreDropExplanation(previousAnalysis.value, analysis.value));
 const canPreviewOpponentVariation = computed(() => hasOpponentMoveVariation(analysis.value));
 const preview = computed<BoardPreview | null>(() => {
-  const base = position.value;
+  const base = activeComparison.value?.before ?? position.value;
   if (!base) return null;
-  const frame = step.value === null || step.value === 0 ? null : line.value[step.value - 1];
-  if (step.value !== null) return { fen: frame?.fen ?? base.fen, side: props.options.side, lastMove: frame?.movement ?? base.moves[base.revision - 1], label: `变化预演 · ${step.value} / ${line.value.length} 步` };
+  const frame = step.value === null || step.value === 0 ? null : frames.value[step.value - 1];
+  if (step.value !== null) {
+    const title = branch.value === "played" ? "实战与反击" : branch.value === "recommended" ? "推荐变化" : "变化预演";
+    return {
+      fen: frame?.fen ?? base.fen, side: props.options.side, lastMove: frame?.movement ?? base.moves[base.revision - 1],
+      arrow: branch.value && !frame ? frames.value[0]?.movement : undefined,
+      label: `${title} · ${step.value} / ${frames.value.length} 步`,
+    };
+  }
   if (historyPly.value !== null) return { fen: base.fen, side: props.options.side, lastMove: base.moves[base.revision - 1], label: `棋谱回看 · 第 ${base.revision} 步`, arrow: annotation.value === "response" ? line.value[0]?.movement : undefined };
   if (previewedReply.value && showReplyChoices.value) return { fen: base.fen, side: props.options.side, lastMove: base.moves[base.revision - 1], arrow: previewedReply.value.movement, label: `电脑应手预览 · ${replyLabel(previewedReply.value.movement)}`, readOnly: false };
   if (!annotation.value) return null;
@@ -59,14 +93,14 @@ watch(() => [props.snapshot?.game_id, revision.value, props.busy], () => {
 }, { immediate: true });
 const statusText = computed(() => playingMatch.value && props.busy && props.snapshot?.turn !== props.options.side ? "电脑思考中…" : showReplyChoices.value ? previewedReply.value ? "应手预览 · 尚未落子" : props.busy ? "正在搜索电脑应手…" : "等待选择电脑应手" : preview.value ? `${preview.value.fen.split(" ")[1] === "w" ? "红方" : "黑方"}行棋` : props.status);
 
-function reset() { revealed.value = false; annotation.value = null; step.value = null; historyPly.value = null; hoveredReply.value = null; }
+function reset() { mistakePly.value = null; revealed.value = false; annotation.value = null; step.value = null; historyPly.value = null; hoveredReply.value = null; }
 function showRecommendation() { revealed.value = true; }
 function previewRecommendation() {
   if (!props.busy && step.value === null) annotation.value = "response";
 }
 function startLine() { annotation.value = null; hoveredReply.value = null; step.value = 0; }
-function advanceLine(delta: number) { if (step.value !== null) step.value = Math.max(0, Math.min(line.value.length, step.value + delta)); }
-function returnToPosition() { step.value = null; historyPly.value = null; annotation.value = null; hoveredReply.value = null; }
+function advanceLine(delta: number) { if (step.value !== null) step.value = Math.max(0, Math.min(frames.value.length, step.value + delta)); }
+function returnToPosition() { mistakePly.value = null; step.value = null; historyPly.value = null; annotation.value = null; hoveredReply.value = null; }
 function cancelLinePreview() {
   if (step.value !== null) returnToPosition();
 }
@@ -91,6 +125,10 @@ onUnmounted(() => {
 function review(ply: number) {
   reset();
   if (ply < moves.value.length) historyPly.value = ply;
+}
+function reviewMistake(plyBefore: number) {
+  review(plyBefore);
+  mistakePly.value = plyBefore + 1;
 }
 function replyLabel(movement: string) { return props.snapshot ? chineseMove(props.snapshot.fen, movement) : ""; }
 function previewReply(movement: string) {
@@ -146,7 +184,12 @@ const linePanel = computed<LinePreview | null>(() => {
   if (step.value === null) return null;
   return {
     step: step.value,
-    moves: line.value.map((_, index) => lineLabel(index)),
+    moves: variation.value?.moves ?? line.value.map((_, index) => lineLabel(index)),
+    comparison: activeComparison.value && branch.value && variation.value ? {
+      ply: activeComparison.value.ply, branch: branch.value,
+      played: activeComparison.value.played.caption, recommended: activeComparison.value.recommended.caption,
+      hints: variation.value.hints,
+    } : undefined,
   };
 });
 
@@ -179,6 +222,11 @@ if (desktop) {
     }),
     listen(linePreviewEvents.ready, () => { void publishLine()?.catch(() => {}); }),
     listen(linePreviewEvents.close, () => { step.value = null; }),
+    listen<Branch | "start">(linePreviewEvents.select, ({ payload }) => {
+      if (!activeComparison.value) return;
+      if (payload === "start") step.value = 0;
+      else if (payload === "played" || payload === "recommended") selectBranch(payload);
+    }),
     listen<number>(linePreviewEvents.advance, ({ payload }) => {
       if (payload === -1 || payload === 1) advanceLine(payload);
     }),
@@ -220,7 +268,7 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
     <GameReview ref="gameReview" v-if="snapshot && showGameReview(snapshot, props.review, matchMode)"
       :key="`${snapshot.game_id}-${snapshot.revision}`" :game="snapshot" :moves="moveHistory.moves" :analyses="analyses"
       :loaded-through="options.loaded ? options.loaded.history.length - 1 : -1"
-      :busy="busy || analysisBusy" :selected="historyPly" @review="review"
+      :busy="busy || analysisBusy" :selected="historyPly" @review="reviewMistake"
       @running="reviewRunning = $event" @analyzed="emit('analyzed', $event)" />
     <Teleport defer to="#board-evaluation">
     <div v-if="playingMatch" class="match-actions"><slot name="score-action" /></div>
@@ -244,6 +292,13 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
       </div>
     </section>
 
+    <button v-if="comparison && step === null" class="compare-button" @click="selectBranch('played')">
+      对比第 {{ comparison.ply }} 步 · {{ comparison.played.moves[0] }} 与推荐走法
+    </button>
+    <p v-else-if="step === null && comparisonPair && (props.review || historyPly !== null)" class="muted">
+      {{ comparisonPair.before?.line[0]?.movement === moves[comparePly - 1]
+          ? `第 ${comparePly} 步与引擎首选相同。` : "暂无可对比的变化，可先分析整局。" }}
+    </p>
     <section v-if="playingMatch" class="explanation">
       <span class="eyebrow">{{ historyPly !== null ? '历史着法' : '最近着法' }}</span>
       <div v-if="context" class="move-heading"><h2>{{ context.label }}</h2></div>
@@ -305,6 +360,8 @@ button:disabled { cursor: default; opacity: .4; }
 .eyebrow { display: inline-block; margin: 0; color: #91a087; font-size: 11px; font-weight: 400; letter-spacing: 1px; }
 h2 { font-size: 17px; font-weight: 500; color: #e3e6dc; margin: 9px 0 0; }
 .score { color: #d9c292; font-size: 30px; line-height: 1; font-weight: 300; font-variant-numeric: tabular-nums; }
+.compare-button { width: 100%; margin-top: 12px; padding: 9px; border: 1px solid #b8a17166; border-radius: 4px; color: #dfc99d; font-size: 12px; }
+.compare-button:hover { background: #cbb27c18; }
 .explanation { padding: 16px 0 14px; border-bottom: 1px solid #c3d1b51a; }
 .move-heading { display: flex; align-items: baseline; gap: 12px; }
 .move-heading h2 { font: 23px "STSong", "SimSun", serif; letter-spacing: 1px; margin-top: 10px; }

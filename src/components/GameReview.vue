@@ -12,10 +12,10 @@ const emit = defineEmits<{ running: [value: boolean]; analyzed: [item: PositionA
 const side = ref(props.game.player_side);
 const results = ref<Mistake[] | null>(null);
 const marks = computed(() => reviewMarks(results.value ?? []));
-defineExpose({ marks });
 const shown = computed(() => topMistakes(results.value ?? [], side.value));
 const regular = new Map<number, PositionAnalysis>();
 const deep = new Map<number, PositionAnalysis>();
+defineExpose({ marks, verified: (ply: number) => results.value ? deep.get(ply) : undefined });
 const progress = ref({ phase: "", done: 0, total: 0 });
 const error = ref("");
 const running = ref(false);
