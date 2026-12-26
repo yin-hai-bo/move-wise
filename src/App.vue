@@ -5,10 +5,12 @@ import { listen } from "@tauri-apps/api/event";
 import WindowTitleBar from "./components/WindowTitleBar.vue";
 import ExitDialog from "./components/ExitDialog.vue";
 import HomeView from "./views/HomeView.vue";
+import PracticeView from "./views/PracticeView.vue";
 import GameView from "./views/GameView.vue";
 import type { GameOptions } from "./types/game";
 
 defineProps<{ debug: boolean }>();
+const practice = ref(false);
 const game = ref<GameOptions | null>(null);
 const gameView = ref<InstanceType<typeof GameView>>();
 const exitDialog = ref<InstanceType<typeof ExitDialog>>();
@@ -27,6 +29,7 @@ if (isTauri()) {
 <template>
   <WindowTitleBar :debug="debug" @request-close="requestExit" />
   <GameView v-if="game" ref="gameView" :options="game" @back="game = null" />
-  <HomeView v-else @start-game="game = $event" @request-exit="requestExit" />
+  <PracticeView v-else-if="practice" @back="practice = false" />
+  <HomeView v-else @practice="practice = true" @start-game="game = $event" @request-exit="requestExit" />
   <ExitDialog ref="exitDialog" />
 </template>

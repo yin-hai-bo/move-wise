@@ -91,6 +91,14 @@ async fn game_choose_engine_move(
 }
 
 #[tauri::command]
+async fn practice_evaluate(state: tauri::State<'_, GameState>, moves: Vec<String>, movement: String) -> Result<PositionAnalysis, String> {
+    let mut service = state.0.lock().map_err(|_| "棋局状态不可用。")?.practice_service();
+    tauri::async_runtime::spawn_blocking(move || service.evaluate_practice(moves, movement))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 fn game_cancel_analysis(state: tauri::State<'_, GameState>, game_id: u64) -> Result<(), String> {
     state.0.lock().map_err(|_| "棋局状态不可用。")?.cancel_analysis(game_id);
     Ok(())
@@ -333,6 +341,7 @@ pub fn run() {
             game_choose_engine_move,
             game_analyze,
             game_cancel_analysis,
+            practice_evaluate,
             game_save,
             game_status,
             game_load,

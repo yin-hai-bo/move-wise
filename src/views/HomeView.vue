@@ -7,7 +7,7 @@ import { difficultyLevels, type Difficulty, type GameOptions, type Side } from "
 import SaveLibrary from "../components/SaveLibrary.vue";
 import { saveSettings, settings, settingsReady } from "../settings";
 const library = ref<InstanceType<typeof SaveLibrary>>();
-const emit = defineEmits<{ startGame: [options: GameOptions]; requestExit: [] }>();
+const emit = defineEmits<{ practice: []; startGame: [options: GameOptions]; requestExit: [] }>();
 
 const dialog = ref<HTMLDialogElement>();
 const panel = ref<"new" | "load" | "about">("new");
@@ -76,6 +76,12 @@ async function openGitHub(event: MouseEvent) {
         <nav class="actions" aria-label="主菜单">
           <button class="action primary" @click="openPanel('new')"><span class="action-icon" aria-hidden="true">＋</span><span class="action-label">开始新局<small>与 AI 切磋，探索每一步</small></span></button>
           <button class="action secondary" @click="openPanel('load')"><svg class="folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h6l2 3h8a1 1 0 0 1 1 1v11H3Z" /><path d="M3 10h18" /></svg><span class="action-label">加载存档<small>回到棋局，接着思考</small></span></button>
+          <button class="action secondary" @click="emit('practice')">
+            <svg class="folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <rect x="5" y="3" width="15" height="18" rx="2" /><path d="M3 7h4M3 12h4M3 17h4M10 3v10l3-2 3 2V3" />
+            </svg>
+            <span class="action-label">错题本<small>重走关键一步，检验你的判断</small></span>
+          </button>
           <div class="utility-actions"><button @click="openPanel('about')"><span aria-hidden="true">ⓘ</span> 关于弈知</button><span class="utility-divider" /><button @click="emit('requestExit')"><span aria-hidden="true">⏻</span> 退出</button></div>
         </nav>
       </div>

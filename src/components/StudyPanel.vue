@@ -265,7 +265,7 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
       </button>
     </div>
     <div v-if="error" class="error-message" role="alert">{{ error }}<button v-if="!props.review && !busy && (!snapshot || snapshot.result === 'ongoing' && snapshot.turn !== options.side)" @click="emit('retry')">重试</button></div>
-    <GameReview ref="gameReview" v-if="snapshot && showGameReview(snapshot, props.review, matchMode)"
+    <GameReview ref="gameReview" :source="options.loaded?.name" v-if="snapshot && showGameReview(snapshot, props.review, matchMode)"
       :key="`${snapshot.game_id}-${snapshot.revision}`" :game="snapshot" :moves="moveHistory.moves" :analyses="analyses"
       :loaded-through="options.loaded ? options.loaded.history.length - 1 : -1"
       :busy="busy || analysisBusy" :selected="historyPly" @review="reviewMistake"

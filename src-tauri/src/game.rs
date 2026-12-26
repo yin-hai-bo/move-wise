@@ -786,6 +786,36 @@ impl GameService {
         Ok(results)
     }
 
+    // Practice uses its own rules process and never installs a position in the live game.
+    pub fn practice_service(&self) -> Self {
+        Self::new(self.engine_path.clone())
+    }
+
+    pub fn evaluate_practice(&mut self, mut moves: Vec<String>, movement: String) -> Result<PositionAnalysis, String> {
+        if moves.iter().any(|m| {
+            let b = m.as_bytes();
+            b.len() != 4 || !b.chunks_exact(2).all(|sq| (b'a'..=b'i').contains(&sq[0]) && sq[1].is_ascii_digit())
+        }) {
+            return Err("错题着法格式不正确。".into());
+        }
+        let before = self.query(&moves)?;
+        if before.result != GameResult::Ongoing || !before.legal_moves.contains(&movement) {
+            return Err("这一步不合法。".into());
+        }
+        moves.push(movement);
+        let revision = moves.len();
+        self.current = Some(GameSnapshot {
+            game_id: 0,
+            revision,
+            player_side: before.turn,
+            position: self.query(&moves)?,
+            moves,
+        });
+        let request = self.analysis_request(0, revision, Some(true))?;
+        let scores = request.run();
+        self.finish_analysis(request, scores)?.pop().ok_or("未能获取练习评分。".into())
+    }
+
     pub fn shutdown(&mut self) {
         self.cancelled.cancel();
         self.analysis_control.cancel();
@@ -960,6 +990,22 @@ mod tests {
         assert_eq!(opening.analyses.len(), 1);
     }
 
+    #[test]
+    fn practice_checks_the_history_and_preserves_the_live_game() {
+        let mut live = service();
+        let start = live.new_game(Side::Red, Difficulty::Beginner).unwrap();
+        let mut practice = live.practice_service();
+        assert!(practice.evaluate_practice(vec!["bad".into()], "b0c2".into()).is_err());
+        assert!(practice.evaluate_practice(vec!["h2e2".into()], "b0c2".into()).is_err());
+        let answer = practice.evaluate_practice(vec!["h2e2".into()], "h9g7".into()).unwrap();
+        assert_eq!(answer.snapshot.player_side, Side::Black);
+        assert_eq!(answer.snapshot.moves, ["h2e2", "h9g7"]);
+        assert!(answer.score.is_some());
+        assert_eq!(live.current.as_ref().unwrap().game_id, start.game_id);
+        assert!(live.current.as_ref().unwrap().moves.is_empty());
+    }
+
+    #[cfg(windows)]
     #[test]
     fn whole_game_pass_can_fill_loaded_history_and_verify_without_overwriting() {
         let mut service = service();
