@@ -29,15 +29,16 @@ test("a forced win followed by checkmate labels only the final move", () => {
   const win = analysis(2, 0, { result: "black_win", score: null });
   const { points } = scoreHistory({ ...snapshot, revision: 2 }, [mate, win]);
   assert.deepEqual(points.map(point => point.outcome), [null, "胜利"]);
-  assert.equal(scoreOutcome(points[0].analysis), "胜利");
+  assert.equal(scoreOutcome(points[0].analysis), "有杀");
 });
 
-test("only consecutive identical outcomes collapse, even when analysis arrives late", () => {
+test("only consecutive same-direction mate predictions and results collapse, even when analysis arrives late", () => {
   const mate = revision => analysis(revision, 0, { score: { kind: "mate", value: -1 } });
   const labels = items => scoreHistory(snapshot, items).points.map(point => point.outcome);
-  assert.deepEqual(labels([mate(1), mate(3)]), ["失败", null, "失败"]);
-  assert.deepEqual(labels([mate(1), mate(3), mate(2)]), [null, null, "失败"]);
-  assert.deepEqual(labels([mate(1), analysis(2, 0, { result: "draw" })]), ["失败", "和棋", null]);
+  assert.deepEqual(labels([mate(1), mate(3)]), ["有杀", null, "有杀"]);
+  assert.deepEqual(labels([mate(1), mate(3), mate(2)]), [null, null, "有杀"]);
+  assert.deepEqual(labels([mate(1), analysis(2, 0, { result: "draw" })]), ["有杀", "和棋", null]);
+  assert.deepEqual(labels([mate(1), analysis(2, 0, { result: "red_win" })]), [null, "失败", null]);
 });
 
 test("each half-move gets a chronological slot and retains the player's score perspective", () => {
@@ -73,20 +74,41 @@ test("a new game has no history and mate scores are never converted to centipawn
   const result = scoreHistory({ ...snapshot, revision: 1 }, [mate]);
   assert.equal(result.points[0].value, null);
   assert.deepEqual(result.points[0].analysis.score, mate.score);
-  assert.equal(result.points[0].outcome, "失败");
+  assert.equal(result.points[0].outcome, "有杀");
+  assert.equal(result.points[0].outcomeBelow, true);
 });
 
-test("mate and terminal results use victory or defeat in the player's perspective", () => {
+test("mate predictions are distinct from final results in the player's perspective", () => {
   assert.equal(scoreOutcome(analysis(1, 30)), null);
   assert.equal(scoreOutcome(undefined), null);
-  assert.equal(scoreOutcome(analysis(1, 0, { score: { kind: "mate", value: 3 } })), "胜利");
-  assert.equal(scoreOutcome(analysis(1, 0, { score: { kind: "mate", value: -3 } })), "失败");
+  assert.equal(scoreOutcome(analysis(1, 0, { score: { kind: "mate", value: 3 } })), "有杀");
+  assert.equal(scoreOutcome(analysis(1, 0, { score: { kind: "mate", value: -3 } })), "有杀");
   assert.equal(scoreOutcome(analysis(1, 0, { result: "black_win" })), "胜利");
   assert.equal(scoreOutcome(analysis(1, 0, { result: "red_win" })), "失败");
   assert.equal(scoreOutcome(analysis(1, 0, { result: "red_win", player_side: "red" })), "胜利");
   const draw = analysis(1, 0, { result: "draw" });
   assert.equal(scoreOutcome(draw), "和棋");
   assert.equal(scoreHistory({ ...snapshot, revision: 1 }, [draw]).points[0].value, null);
+});
+
+test("opposite mate predictions have the same label on opposite sides of the axis", () => {
+  const { points } = scoreHistory(snapshot, [
+    analysis(1, 0, { score: { kind: "mate", value: 1 } }),
+    analysis(2, 0, { score: { kind: "mate", value: -1 } }),
+    analysis(3, 0, { result: "black_win", score: null }),
+  ]);
+  assert.deepEqual(points.map(point => [point.outcome, point.outcomeBelow]), [
+    ["有杀", false], ["有杀", true], ["胜利", false],
+  ]);
+});
+
+test("a missed winning mate is labeled as a prediction before the eventual loss", () => {
+  const { points } = scoreHistory(snapshot, [
+    analysis(1, 0, { score: { kind: "mate", value: 1 } }),
+    analysis(2, 0, { score: { kind: "mate", value: -1 } }),
+    analysis(3, 0, { result: "red_win", score: null }),
+  ]);
+  assert.deepEqual(points.map(point => point.outcome), ["有杀", null, "失败"]);
 });
 
 test("chart labels distinguish the position score from the verified loss", () => {

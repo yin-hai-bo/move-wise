@@ -47,7 +47,7 @@ watch([scroller, () => props.revision], () => {
           <title>{{ labels[index] }}</title>
           <rect class="hit" :x="x(index) - 8" width="16" height="100" />
           <rect v-if="point.value !== null && point.value !== 0" :x="x(index) - 5" :y="point.value > 0 ? 42 - height(point.value) : 42" width="10" :height="height(point.value)" :class="point.value > 0 ? 'positive' : 'negative'" />
-          <text v-else-if="point.outcome" :x="x(index)" :y="point.outcome === '失败' ? 65 : 25" class="outcome">{{ point.outcome }}</text>
+          <text v-else-if="point.outcome" :x="x(index)" :y="point.outcomeBelow ? 65 : 25" class="outcome">{{ point.outcome }}</text>
           <line v-else-if="!scoreOutcome(point.analysis)" :x1="x(index) - 3" :x2="x(index) + 3" y1="42" y2="42" :class="point.value === 0 ? 'neutral' : 'pending'" />
           <text v-if="marks[point.revision]" :x="x(index)" y="10" class="rating">{{ marks[point.revision].symbol }}</text>
           <circle v-if="point.revision === revision" :cx="x(index)" cy="82" r="2" class="selection" />

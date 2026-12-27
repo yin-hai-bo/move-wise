@@ -6,7 +6,7 @@ export function scoreOutcome(analysis: PositionAnalysis | undefined) {
   if (!analysis) return null;
   if (analysis.result === "draw") return "和棋";
   if (analysis.result === "red_win" || analysis.result === "black_win") return analysis.result === `${analysis.player_side}_win` ? "胜利" : "失败";
-  if (analysis.score?.kind === "mate") return analysis.score.value > 0 ? "胜利" : "失败";
+  if (analysis.score?.kind === "mate") return "有杀";
   return null;
 }
 
@@ -35,11 +35,15 @@ export function scoreHistory(snapshot: GameSnapshot | null, analyses: PositionAn
     const revision = index + 1;
     const analysis = byRevision.get(revision);
     const outcome = scoreOutcome(analysis);
-    return { revision, analysis, outcome, value: !outcome && analysis?.score?.kind === "cp" ? analysis.score.value / 100 : null };
+    const outcomeBelow = outcome === "失败" || (outcome === "有杀" && analysis?.score?.kind === "mate" && analysis.score.value <= 0);
+    return { revision, analysis, outcome, outcomeBelow, value: !outcome && analysis?.score?.kind === "cp" ? analysis.score.value / 100 : null };
   });
-  // 连续相同的结果只在最后一步标注，悬停仍显示每步的原始评分。
+  // 连续同方向的杀棋只在最后一步标注，若已结束则显示实际结果。
   for (const [index, point] of points.entries()) {
-    if (point.outcome === points[index + 1]?.outcome) point.outcome = null;
+    const next = points[index + 1];
+    if (next && point.outcomeBelow === next.outcomeBelow
+      && (point.outcome === next.outcome
+        || (point.outcome === "有杀" && (next.outcome === "胜利" || next.outcome === "失败")))) point.outcome = null;
   }
   const limit = Math.max(0.01, ...points.map(point => Math.abs(point.value ?? 0)));
   return { points, limit };
