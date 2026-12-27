@@ -272,7 +272,7 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
     <div class="study-fixed">
       <div class="game-meta">
         <span class="turn-dot" /><span>{{ statusText }}</span>
-        <span v-if="props.review" class="game-setting">棋谱复盘</span><span v-else class="game-setting">你执{{ options.side === 'red' ? '红' : '黑' }} · {{ options.difficulty }}</span>
+        <span v-if="props.review" class="game-setting">棋谱复盘</span><span v-else class="game-setting">己方执{{ options.side === 'red' ? '红' : '黑' }} · {{ options.difficulty }}</span>
         <button v-if="!props.review" class="undo-move" :disabled="busy || !snapshot || !undoSteps(snapshot, matchMode)" :title="matchMode ? '退回到你上次落子前' : '撤回最近一着，可连续悔棋至开局'" @click="emit('undo')">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M6 2.5 2.5 6 6 9.5M2.5 6h7a3.5 3.5 0 0 1 0 7H7" />

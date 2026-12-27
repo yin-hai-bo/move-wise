@@ -129,10 +129,10 @@ async function openGitHub(event: MouseEvent) {
     <dialog ref="dialog" @cancel="library?.busy && $event.preventDefault()" class="modal" aria-labelledby="panel-title">
       <button class="close-dialog" :disabled="library?.busy" aria-label="关闭弹窗" @click="dialog?.close()">×</button>
       <template v-if="panel === 'new'">
-        <p class="eyebrow">A NEW PERSPECTIVE</p><h2 id="panel-title">开启一局新的思考</h2><p class="modal-description">选择你的执棋方与陪练难度。</p>
-        <fieldset><legend>执棋方</legend><div class="choices"><label v-for="option in [{ value: 'red', label: '执红 · 先手' }, { value: 'black', label: '执黑 · 后手' }]" :key="option.value" :class="{ selected: side === option.value }"><input v-model="side" type="radio" name="side" :value="option.value" />{{ option.label }}<span class="side-piece" :class="`side-piece-${option.value}`" aria-hidden="true">{{ option.value === 'red' ? '帅' : '将' }}</span></label></div></fieldset>
+        <p class="eyebrow">A NEW PERSPECTIVE</p><h2 id="panel-title">开启一局新的思考</h2><p class="modal-description">选择先后手和对手水平。</p>
+        <fieldset><legend>己方：</legend><div class="choices"><label v-for="option in [{ value: 'red', label: '执红 · 先手' }, { value: 'black', label: '执黑 · 后手' }]" :key="option.value" :class="{ selected: side === option.value }"><input v-model="side" type="radio" name="side" :value="option.value" />{{ option.label }}<span class="side-piece" :class="`side-piece-${option.value}`" aria-hidden="true">{{ option.value === 'red' ? '帅' : '将' }}</span></label></div></fieldset>
         <fieldset>
-          <legend>陪练难度</legend>
+          <legend>对手：</legend>
           <div class="choices difficulty">
             <label v-for="(level, index) in difficultyLevels" :key="level" :class="{ selected: difficulty === level }">
               <input v-model="difficulty" type="radio" name="difficulty" :value="level" />
