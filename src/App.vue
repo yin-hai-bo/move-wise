@@ -2,6 +2,7 @@
 import { onUnmounted, ref } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import WindowTitleBar from "./components/WindowTitleBar.vue";
 import ExitDialog from "./components/ExitDialog.vue";
 import HomeView from "./views/HomeView.vue";
@@ -14,10 +15,24 @@ const practice = ref(false);
 const game = ref<GameOptions | null>(null);
 const gameView = ref<InstanceType<typeof GameView>>();
 const exitDialog = ref<InstanceType<typeof ExitDialog>>();
+const exiting = ref(false);
+const exitError = ref("");
 
-function requestExit() {
+async function requestExit() {
   if (gameView.value) return gameView.value.exit();
-  exitDialog.value?.show();
+  if (practice.value || !isTauri()) {
+    exitDialog.value?.show();
+    return;
+  }
+  if (exiting.value) return;
+  exiting.value = true;
+  exitError.value = "";
+  try {
+    await getCurrentWindow().destroy();
+  } catch {
+    exitError.value = "暂时无法退出，请稍后重试。";
+    exiting.value = false;
+  }
 }
 
 if (isTauri()) {
@@ -28,8 +43,13 @@ if (isTauri()) {
 
 <template>
   <WindowTitleBar :debug="debug" @request-close="requestExit" />
+  <p v-if="exitError" class="exit-error" role="alert">{{ exitError }}</p>
   <GameView v-if="game" ref="gameView" :options="game" @back="game = null" />
   <PracticeView v-else-if="practice" @back="practice = false" />
   <HomeView v-else @practice="practice = true" @start-game="game = $event" @request-exit="requestExit" />
   <ExitDialog ref="exitDialog" />
 </template>
+
+<style scoped>
+.exit-error { position: fixed; top: var(--titlebar-height); right: 24px; z-index: 60; color: #e8aa92; font-size: 13px; }
+</style>
