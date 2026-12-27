@@ -34,3 +34,4 @@ MoveWise 自有代码采用根目录 `LICENSE` 中的 MIT 许可证。该许可�
 - 上游原始 XQF 档案来自 [象棋鱼](https://github.com/zfdang/chinese-chess-fish-android)，MIT，Copyright (c) 2024 Zhengfa Dang。
 - 本项目从上游 JSON 中选出原书的 31 局，按六章整理并保留全部着法与变着，存放于 `src/data/meihuapu.json`。
 - engineXQ 采用 MIT 许可证，Copyright (c) 2026 engineXQ Contributors。许可全文见 `third_party/enginexq/LICENSE.txt`。
+- XQF 导入器参考 engineXQ 的 [XQF 格式解析器](https://github.com/kitsook/engineXQ/blob/4c4cd74d5dff720476c57289fc97eebad34199be/scripts/lib/xqfParser.ts)，并保留原始评注和变着。导入的用户棋书保存在本地。

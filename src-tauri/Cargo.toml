@@ -21,7 +21,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 fastrand = "2"
 chrono = "0.4"
 regex = "1"
@@ -31,7 +31,7 @@ trash = "5"
 url = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Graphics_DirectWrite", "Win32_Security_Cryptography", "Win32_Networking_WinHttp"] }
+windows = { version = "0.62", features = ["Win32_Graphics_DirectWrite", "Win32_Security_Cryptography", "Win32_Networking_WinHttp", "Win32_System_Com", "Win32_UI_Shell_Common"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

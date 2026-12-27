@@ -1,6 +1,8 @@
 mod ai;
 mod engine;
 mod game;
+mod manual_import;
+mod manual_library;
 mod pgn;
 mod saves;
 mod settings;
@@ -347,6 +349,10 @@ pub fn run() {
             game_analyze,
             game_cancel_analysis,
             practice_evaluate,
+            manual_import::pick_xqf_files,
+            manual_library::manual_library_load,
+            manual_library::manual_library_select_directory,
+            manual_library::manual_library_import,
             game_save,
             game_status,
             game_load,

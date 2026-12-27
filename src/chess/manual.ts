@@ -1,13 +1,24 @@
 import { soundForMove, START_FEN } from "./board.ts";
 import { chineseMove } from "./notation.ts";
 
-export interface ManualGame {
+interface ManualMetadata {
   chapter: string;
   title: string;
   result: string;
   fen: string;
-  moves: string;
+  sourceFile?: string;
+  event?: string;
+  red?: string;
+  black?: string;
 }
+
+export interface ManualTree {
+  movement: string;
+  comment: string;
+  children: ManualTree[];
+}
+
+export type ManualGame = ManualMetadata & ({ moves: string; tree?: never } | { tree: ManualTree; moves?: never });
 
 export interface ManualNode {
   fen: string;
@@ -37,9 +48,29 @@ function advanceFen(fen: string, movement: string): string {
   return `${board} ${turn === "w" ? "b" : "w"} - - ${clock} ${Number(fullmove) + Number(turn === "b")}`;
 }
 
+function addMove(parent: ManualNode, movement: string, comment = ""): ManualNode {
+  if (!/^[a-i][0-9][a-i][0-9]$/.test(movement) || movement.slice(0, 2) === movement.slice(2)) throw new Error(`无效棋谱着法：${movement}`);
+  const node: ManualNode = {
+    fen: advanceFen(parent.fen, movement), movement, notation: chineseMove(parent.fen, movement), comment, children: [],
+  };
+  parent.children.push(node);
+  return node;
+}
+
 // 括号中的变着从括号前一着的落子前局面开始。
 export function parseManual(game: ManualGame): ManualNode {
   const root: ManualNode = { fen: game.fen || START_FEN, movement: "", notation: "起始局面", comment: "", children: [] };
+  if (game.tree) {
+    root.comment = game.tree.comment;
+    const pending = [{ parent: root, children: game.tree.children }];
+    while (pending.length) {
+      const { parent, children } = pending.pop()!;
+      for (const child of children) {
+        pending.push({ parent: addMove(parent, child.movement, child.comment), children: child.children });
+      }
+    }
+    return root;
+  }
   const tokens = game.moves.match(/\{[^}]*\}|[()]|[^\s(){}]+/g) ?? [];
   let index = 0;
 
@@ -58,13 +89,8 @@ export function parseManual(game: ManualGame): ManualNode {
       } else if (token.startsWith("{")) {
         parent.comment += (parent.comment ? "\n" : "") + token.slice(1, -1).trim();
       } else {
-        if (!/^[a-i][0-9][a-i][0-9]$/.test(token) || token.slice(0, 2) === token.slice(2)) throw new Error(`无效棋谱着法：${token}`);
-        const node: ManualNode = {
-          fen: advanceFen(parent.fen, token), movement: token, notation: chineseMove(parent.fen, token), comment: "", children: [],
-        };
-        parent.children.push(node);
         previous = parent;
-        parent = node;
+        parent = addMove(parent, token);
       }
     }
     if (variation) throw new Error("棋谱变着括号不匹配");
