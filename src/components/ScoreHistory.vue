@@ -4,8 +4,8 @@ import { reviewTarget, scoreHistory, scoreLabel, scoreOutcome } from "../chess/s
 import type { ReviewMarks } from "../chess/gameReview";
 import type { GameSnapshot, PositionAnalysis } from "../types/game";
 
-const props = defineProps<{ marks: ReviewMarks; snapshot: GameSnapshot | null; analyses: PositionAnalysis[]; revision: number; moves: string[]; busy: boolean }>();
-const emit = defineEmits<{ review: [revision: number] }>();
+const props = defineProps<{ marks: ReviewMarks; snapshot: GameSnapshot | null; analyses: PositionAnalysis[]; revision: number; moves: string[]; busy: boolean; showChart: boolean }>();
+const emit = defineEmits<{ review: [revision: number]; leave: [] }>();
 const scroller = ref<HTMLDivElement>();
 const history = computed(() => scoreHistory(props.snapshot, props.analyses));
 const width = computed(() => Math.max(480, history.value.points.length * 16 + 24));
@@ -35,7 +35,7 @@ watch([scroller, () => props.revision], () => {
 </script>
 
 <template>
-  <div class="history-chart" role="group" aria-label="历史优势变化：零轴上方红柱为己方占优，下方绿柱为对方占优">
+  <div v-if="showChart" class="history-chart" role="group" aria-label="历史优势变化：零轴上方红柱为己方占优，下方绿柱为对方占优">
     <div class="scale" aria-hidden="true"><span>+{{ history.limit.toFixed(2) }}</span><span>0.0</span><span>−{{ history.limit.toFixed(2) }}</span></div>
     <div ref="scroller" class="chart-scroll">
       <svg :viewBox="`0 0 ${width} 100`" :style="{ width: `${width}px` }" preserveAspectRatio="none" aria-label="每步后的局势评分">
@@ -56,7 +56,14 @@ watch([scroller, () => props.revision], () => {
       </svg>
     </div>
   </div>
-  <div class="chart-caption"><span class="positive-key">红 · 己方占优</span><span class="negative-key">绿 · 对方占优</span></div>
+  <div class="chart-caption">
+    <span v-if="showChart" class="positive-key">红 · 己方占优</span>
+    <button class="return-home" @click="emit('leave')">
+      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><rect x="2" y="2" width="8" height="8" rx="1" fill="currentColor" /></svg>
+      退出对弈
+    </button>
+    <span v-if="showChart" class="negative-key">绿 · 对方占优</span>
+  </div>
 </template>
 
 <style scoped>
@@ -67,7 +74,7 @@ watch([scroller, () => props.revision], () => {
 .scale span:nth-child(2) { top: 36px; }
 .scale span:nth-child(3) { top: 68px; }
 .chart-scroll { min-width: 0; flex: 1; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #59694a55 transparent; }
-svg { display: block; min-width: 100%; height: 100px; overflow: visible; }
+.chart-scroll > svg { display: block; min-width: 100%; height: 100px; overflow: visible; }
 .zero-axis { stroke: #82957566; stroke-width: 1; }
 .positive { fill: #ca7068; }
 .negative { fill: #70a882; }
@@ -85,7 +92,9 @@ svg { display: block; min-width: 100%; height: 100px; overflow: visible; }
 .outcome { fill: #d9c292; }
 .rating { fill: #f0bb82; text-anchor: middle; font: bold 11px "Segoe UI", sans-serif; }
 .selection { fill: #d9c292; }
-.chart-caption { display: grid; grid-template-columns: 1fr 1fr; align-items: center; flex-shrink: 0; gap: 5px; margin-top: 2px; color: #82917b; font-size: 10px; line-height: 14px; }
+.chart-caption { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; flex-shrink: 0; gap: 5px; margin-top: 2px; color: #82917b; font-size: 10px; line-height: 14px; }
+.return-home { grid-column: 2; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border: 1px solid #b8a17133; border-radius: 3px; background: transparent; color: #a3ab98; font-size: 12px; line-height: 14px; }
+.return-home:hover { background: #d7bd8914; border-color: #b8a17166; color: #c5ccb9; }
 .positive-key { color: #ca7068; }
 .negative-key { justify-self: end; color: #70a882; }
 </style>

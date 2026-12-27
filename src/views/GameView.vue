@@ -311,7 +311,7 @@ async function makeMove(movement: string, dragged = false) {
       </section>
 
       <aside class="study-panel" aria-label="棋局与学习信息">
-        <StudyPanel ref="studyPanel" :match-mode="matchMode" @change-mode="changeMode" :review="reviewing" :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @analyzed="mergeAnalysis([$event])" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame" />
+        <StudyPanel ref="studyPanel" :match-mode="matchMode" @change-mode="changeMode" :review="reviewing" :options="options" :snapshot="snapshot" :positions="positions" :analyses="analyses" :candidates="candidates" :analysis-busy="analysisBusy" :analysis-error="analysisError" :busy="busy" :error="error" :status="turnText" @preview="showPreview" @analyze="requestAnalysis" @analyzed="mergeAnalysis([$event])" @choose-reply="chooseReply" @make-move="makeMove" @undo="undoMove" @retry="retryGame" @leave="files?.leave('home')" />
       </aside>
     </div>
   </main>

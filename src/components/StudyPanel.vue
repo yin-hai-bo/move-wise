@@ -15,7 +15,7 @@ import { hasOpponentMoveVariation, lastMoveContext, responseGuidance, scoreChang
 import type { BoardPreview, EngineReplies, GameOptions, GameSnapshot, PositionAnalysis } from "../types/game";
 
 const props = defineProps<{ matchMode: boolean; review: boolean; options: GameOptions; snapshot: GameSnapshot | null; positions: GameSnapshot[]; analyses: PositionAnalysis[]; candidates: EngineReplies | null; analysisBusy: boolean; analysisError: string; busy: boolean; error: string; status: string }>();
-const emit = defineEmits<{ analyzed: [item: PositionAnalysis]; changeMode: [match: boolean]; preview: [position: BoardPreview | null]; analyze: [revision: number]; chooseReply: [movement: string]; makeMove: [movement: string]; undo: []; retry: [] }>();
+const emit = defineEmits<{ analyzed: [item: PositionAnalysis]; changeMode: [match: boolean]; preview: [position: BoardPreview | null]; analyze: [revision: number]; chooseReply: [movement: string]; makeMove: [movement: string]; undo: []; retry: []; leave: [] }>();
 const gameReview = ref<InstanceType<typeof GameReview>>();
 const reviewRunning = ref(false);
 const revealed = ref(false);
@@ -295,9 +295,9 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
     </div>
     <div class="study-scroll">
       <Teleport defer to="#board-evaluation">
-      <section v-if="!playingMatch" class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
-        <div class="evaluation-heading"><div><span class="eyebrow">局势评分</span><h2>{{ analysisBusy && !analysis ? '正在分析…' : evaluation.label }}</h2></div><span class="score">{{ scoreOutcome(analysis) ?? evaluation.text }}</span></div>
-        <ScoreHistory :marks="moveHistory.marks" :moves="moveHistory.moves" :busy="busy" @review="review" :snapshot="snapshot" :analyses="analyses" :revision="revision" />
+      <section :class="{ evaluation: !playingMatch }" :aria-label="playingMatch ? '对弈操作' : '局势评分'" :aria-busy="!playingMatch && analysisBusy">
+        <div v-if="!playingMatch" class="evaluation-heading"><div><span class="eyebrow">局势评分</span><h2>{{ analysisBusy && !analysis ? '正在分析…' : evaluation.label }}</h2></div><span class="score">{{ scoreOutcome(analysis) ?? evaluation.text }}</span></div>
+        <ScoreHistory :show-chart="!playingMatch" :marks="moveHistory.marks" :moves="moveHistory.moves" :busy="busy" @review="review" :snapshot="snapshot" :analyses="analyses" :revision="revision" @leave="emit('leave')" />
       </section>
       </Teleport>
 
