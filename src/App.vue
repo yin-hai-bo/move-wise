@@ -4,6 +4,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import WindowTitleBar from "./components/WindowTitleBar.vue";
+import SettingsDialog from "./components/SettingsDialog.vue";
 import ExitDialog from "./components/ExitDialog.vue";
 import HomeView from "./views/HomeView.vue";
 import PracticeView from "./views/PracticeView.vue";
@@ -16,6 +17,7 @@ const practice = ref(false);
 const manuals = ref(false);
 const game = ref<GameOptions | null>(null);
 const gameView = ref<InstanceType<typeof GameView>>();
+const settingsDialog = ref<InstanceType<typeof SettingsDialog>>();
 const exitDialog = ref<InstanceType<typeof ExitDialog>>();
 const exiting = ref(false);
 const exitError = ref("");
@@ -44,12 +46,13 @@ if (isTauri()) {
 </script>
 
 <template>
-  <WindowTitleBar :debug="debug" @request-close="requestExit" />
+  <WindowTitleBar :debug="debug" @request-close="requestExit" @request-settings="settingsDialog?.show()" />
   <p v-if="exitError" class="exit-error" role="alert">{{ exitError }}</p>
   <GameView v-if="game" ref="gameView" :options="game" @back="game = null" />
   <PracticeView v-else-if="practice" @back="practice = false" />
   <ManualLibraryView v-else-if="manuals" @back="manuals = false" />
-  <HomeView v-else @practice="practice = true" @manuals="manuals = true" @start-game="game = $event" @request-exit="requestExit" />
+  <HomeView v-else @practice="practice = true" @manuals="manuals = true" @start-game="game = $event" @request-exit="requestExit" @request-settings="settingsDialog?.show()" />
+  <SettingsDialog ref="settingsDialog" />
   <ExitDialog ref="exitDialog" />
 </template>
 

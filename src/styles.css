@@ -41,7 +41,7 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .action-label { font-size: 16px; letter-spacing: 2px; font-weight: 600; }
 .action-label small { display: block; font-size: 10px; letter-spacing: 1px; font-weight: 400; margin-top: 7px; opacity: .65; }
 .folder-icon { width: 26px; height: 26px; }
-.utility-actions { display: flex; align-items: center; justify-content: flex-end; gap: 22px; padding: 24px 0 0; }
+.utility-actions { display: flex; align-items: center; justify-content: flex-end; gap: 16px; padding: 24px 0 0; }
 .utility-actions button { border: 0; background: none; color: #929f93; font-size: 12px; padding: 4px 0; letter-spacing: 1px; }
 .utility-actions button:hover { color: #e5c38a; }
 .utility-actions button span { margin-right: 7px; font-size: 15px; }

@@ -3,13 +3,11 @@ import { ref } from "vue";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import DebugPanel from "./DebugPanel.vue";
-import SettingsDialog from "./SettingsDialog.vue";
 
 defineProps<{ debug: boolean }>();
 const debugging = ref(false);
-const settings = ref<InstanceType<typeof SettingsDialog>>();
 const desktop = isTauri();
-defineEmits<{ requestClose: [] }>();
+defineEmits<{ requestClose: []; requestSettings: [] }>();
 const error = ref("");
 
 async function windowAction(action: "minimize" | "startDragging") {
@@ -35,7 +33,7 @@ function dragWindow(event: MouseEvent) {
     <button v-if="debug" class="debug-button" @click="debugging = true">开发调试</button>
     <span v-if="error" class="window-error" role="alert">{{ error }}</span>
     <div class="window-controls">
-      <button class="window-button" aria-label="设置" title="设置" aria-haspopup="dialog" @click="settings?.show()">
+      <button class="window-button" aria-label="设置" title="设置" aria-haspopup="dialog" @click="$emit('requestSettings')">
         <svg width="17" height="17" viewBox="0 0 24 24" stroke-linejoin="round" aria-hidden="true">
           <path style="stroke-width: 1.7" d="M10 2h4l.6 2.5 2.1 1.2 2.5-.7 2 3.5-1.9 1.8v3.4l1.9 1.8-2 3.5-2.5-.7-2.1 1.2L14 22h-4l-.6-2.5-2.1-1.2-2.5.7-2-3.5 1.9-1.8v-3.4L2.8 8.5l2-3.5 2.5.7 2.1-1.2Z" />
           <circle cx="12" cy="12" r="3.5" stroke-width="1.7" />
@@ -49,7 +47,6 @@ function dragWindow(event: MouseEvent) {
       </button>
     </div>
   </header>
-  <SettingsDialog ref="settings" />
   <DebugPanel v-if="debug && debugging" @close="debugging = false" />
 </template>
 

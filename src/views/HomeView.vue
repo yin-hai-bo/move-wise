@@ -7,7 +7,7 @@ import { difficultyLevels, type Difficulty, type GameOptions, type Side } from "
 import SaveLibrary from "../components/SaveLibrary.vue";
 import { saveSettings, settings, settingsReady } from "../settings";
 const library = ref<InstanceType<typeof SaveLibrary>>();
-const emit = defineEmits<{ practice: []; manuals: []; startGame: [options: GameOptions]; requestExit: [] }>();
+const emit = defineEmits<{ practice: []; manuals: []; startGame: [options: GameOptions]; requestExit: []; requestSettings: [] }>();
 
 const dialog = ref<HTMLDialogElement>();
 const panel = ref<"new" | "load" | "about">("new");
@@ -88,7 +88,13 @@ async function openGitHub(event: MouseEvent) {
             </svg>
             <span class="action-label">名谱研习<small>研读经典，探索棋谱变着</small></span>
           </button>
-          <div class="utility-actions"><button @click="openPanel('about')"><span aria-hidden="true">ⓘ</span> 关于弈知</button><span class="utility-divider" /><button @click="emit('requestExit')"><span aria-hidden="true">⏻</span> 退出</button></div>
+          <div class="utility-actions">
+            <button aria-haspopup="dialog" @click="emit('requestSettings')"><span aria-hidden="true">⚙︎</span> 设置</button>
+            <span class="utility-divider" />
+            <button @click="openPanel('about')"><span aria-hidden="true">ⓘ</span> 关于</button>
+            <span class="utility-divider" />
+            <button @click="emit('requestExit')"><span aria-hidden="true">⏻</span> 退出</button>
+          </div>
         </nav>
       </div>
       <div class="artwork" role="img" aria-label="《百局象棋谱》七星聚会初始局面，红先，箭头示意谱载首着炮二平四">
