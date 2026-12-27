@@ -42,8 +42,8 @@ defineExpose({ show });
     <p class="modal-description">休息一下，下次再续新的思考。</p>
     <p v-if="error" role="alert" class="development-note">{{ error }}</p>
     <div class="exit-actions">
-      <button class="modal-primary" :disabled="busy" autofocus @click="dialog?.close()">再留一会</button>
       <button class="modal-secondary" :disabled="busy" @click="exitApp()">退出弈知</button>
+      <button class="modal-primary" :disabled="busy" autofocus @click="dialog?.close()">再留一会</button>
     </div>
   </dialog>
 </template>

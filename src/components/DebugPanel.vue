@@ -25,7 +25,7 @@ onMounted(() => dialog.value?.showModal());
       <FinishEffect v-if="effect" :key="replay" :reason="effect" @done="effect = null" />
     </ChessBoard>
     <div class="preview-actions">
-      <button class="modal-secondary" :aria-pressed="effect === 'checkmate'" @click="preview('checkmate')">查看绝杀特效</button>
+      <button class="modal-secondary" autofocus :aria-pressed="effect === 'checkmate'" @click="preview('checkmate')">查看绝杀特效</button>
       <button class="modal-secondary" :aria-pressed="effect === 'stalemate'" @click="preview('stalemate')">查看困毙特效</button>
     </div>
   </dialog>

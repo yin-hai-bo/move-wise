@@ -47,9 +47,19 @@ function show(page: typeof panel.value) {
   panel.value = page;
   void nextTick(() => {
     if (!dialog.value?.open) dialog.value?.showModal();
-    if (page === "name") dialog.value?.querySelector("input")?.select();
+    if (!working.value) focusDefault();
   });
 }
+
+function focusDefault() {
+  const target = dialog.value?.querySelector<HTMLElement>("[autofocus]");
+  target?.focus();
+  if (target instanceof HTMLInputElement) target.select();
+}
+
+watch(working, busy => {
+  if (!busy && dialog.value?.open) focusDefault();
+}, { flush: "post" });
 
 function fail(cause: unknown) {
   message.value = String(cause);
@@ -119,7 +129,7 @@ defineExpose({ leave });
 </script>
 
 <template>
-  <span class="file-title" role="status" :title="title">{{ title || '新棋局' }}{{ review ? ' · 复盘' : saved ? ' · 已保存' : '' }}</span>
+  <span class="file-title" role="status" :title="title">{{ title || '（未保存）' }}{{ review ? ' · 复盘' : saved ? ' · 已保存' : '' }}</span>
   <button class="file-action return-home" @click="leave('home')">退出对弈</button>
   <template v-if="!review">
     <button class="file-action" :disabled="!canSaveAs || !dirty" @click="save(false)">保存</button>
@@ -131,9 +141,9 @@ defineExpose({ leave });
       <h2 id="file-heading">保存当前棋局？</h2>
       <p class="modal-description">当前棋局有尚未保存的修改。</p>
       <div class="exit-actions">
+        <button class="modal-primary" :disabled="working" autofocus @click="save(false, true)">保存</button>
         <button class="modal-secondary" :disabled="working" @click="proceed">不保存</button>
         <button class="modal-secondary" :disabled="working" @click="dialog?.close()">取消</button>
-        <button class="modal-primary" :disabled="working" @click="save(false, true)">保存</button>
       </div>
     </template>
     <form v-else-if="panel === 'name'" @submit.prevent="write(input.trim())">
@@ -141,8 +151,8 @@ defineExpose({ leave });
       <label>棋局名称<input v-model="input" class="save-input" autofocus required maxlength="120" /></label>
       <p class="modal-description">同名棋谱会自动追加序号。</p>
       <div class="exit-actions">
-        <button type="button" class="modal-secondary" :disabled="working" @click="dialog?.close()">取消</button>
         <button class="modal-primary" :disabled="working || !input.trim()">保存</button>
+        <button type="button" class="modal-secondary" :disabled="working" @click="dialog?.close()">取消</button>
       </div>
     </form>
     <form v-else-if="panel === 'resume'" @submit.prevent="resume">
@@ -158,14 +168,14 @@ defineExpose({ leave });
         <div class="choices"><label v-for="level in difficultyLevels" :key="level" :class="{ selected: difficulty === level }"><input v-model="difficulty" type="radio" :value="level" />{{ level }}</label></div>
       </fieldset>
       <div class="exit-actions">
+        <button class="modal-primary" :disabled="working" autofocus>开始续弈</button>
         <button class="modal-secondary" type="button" :disabled="working" @click="dialog?.close()">取消</button>
-        <button class="modal-primary" :disabled="working">开始续弈</button>
       </div>
     </form>
     <template v-else>
       <h2 id="file-heading">操作未完成</h2>
       <p class="modal-description" role="alert">{{ message }}</p>
-      <button class="modal-primary" @click="dialog?.close()">返回棋局</button>
+      <button class="modal-primary" autofocus @click="dialog?.close()">返回棋局</button>
     </template>
   </dialog>
 </template>

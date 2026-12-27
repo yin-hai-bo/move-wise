@@ -128,7 +128,7 @@ async function openGitHub(event: MouseEvent) {
     </section>
     <dialog ref="dialog" @cancel="library?.busy && $event.preventDefault()" class="modal" aria-labelledby="panel-title">
       <button class="close-dialog" :disabled="library?.busy" aria-label="关闭弹窗" @click="dialog?.close()">×</button>
-      <template v-if="panel === 'new'">
+      <form v-if="panel === 'new'" @submit.prevent="startGame">
         <p class="eyebrow">A NEW PERSPECTIVE</p><h2 id="panel-title">开启一局新的思考</h2><p class="modal-description">选择先后手和对手水平。</p>
         <fieldset><legend>己方：</legend><div class="choices"><label v-for="option in [{ value: 'red', label: '执红 · 先手' }, { value: 'black', label: '执黑 · 后手' }]" :key="option.value" :class="{ selected: side === option.value }"><input v-model="side" type="radio" name="side" :value="option.value" />{{ option.label }}<span class="side-piece" :class="`side-piece-${option.value}`" aria-hidden="true">{{ option.value === 'red' ? '帅' : '将' }}</span></label></div></fieldset>
         <fieldset>
@@ -143,8 +143,8 @@ async function openGitHub(event: MouseEvent) {
             </label>
           </div>
         </fieldset>
-        <button class="modal-primary start-game" @click="startGame">开始对弈 →</button>
-      </template>
+        <button class="modal-primary start-game" autofocus>开始对弈 →</button>
+      </form>
       <template v-else-if="panel === 'load'">
         <SaveLibrary ref="library" @load="emit('startGame', $event)" />
       </template>

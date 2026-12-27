@@ -129,7 +129,13 @@ async function importBook() {
     selectedFiles.value = [];
   } catch {
     importError.value = "无法保存导入的棋书，请重试。";
-  } finally { importing.value = false; }
+  } finally {
+    importing.value = false;
+    if (report.value) {
+      await nextTick();
+      importDialog.value?.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus();
+    }
+  }
 }
 
 function resultLabel(result: string) {
@@ -258,29 +264,34 @@ watch([step, line], async () => {
       </aside>
     </section>
     <dialog ref="importDialog" class="modal import-dialog" @cancel="(importing || picking) && $event.preventDefault()">
-      <h2>导入 XQF 棋书</h2>
-      <p>选择同一本棋书的 XQF 文件或整本棋书文件夹。子文件夹将作为章节。</p>
-      <label for="book-name">棋书名称</label>
-      <input id="book-name" v-model="importName" class="save-input" :disabled="importing || picking" placeholder="例如：马炮争雄" />
-      <div class="file-buttons">
-        <button :disabled="importing || picking" @click="chooseFiles(false)">选择多个文件</button>
-        <button :disabled="importing || picking" @click="chooseFiles(true)">选择棋书文件夹</button>
-      </div>
-      <input ref="filePicker" type="file" accept=".xqf" multiple hidden @change="pickFiles" />
-      <input ref="folderPicker" type="file" webkitdirectory multiple hidden @change="pickFiles" />
-      <p v-if="importing" role="status">正在导入 {{ completed }} / {{ selectedFiles.length }} 局…</p>
-      <p v-else-if="selectedFiles.length">已选择 {{ selectedFiles.length }} 个 XQF 文件。</p>
-      <p v-if="importError" role="alert">{{ importError }}</p>
-      <template v-if="report">
-        <p role="status">新增 {{ report.added }} 局，重复 {{ report.duplicates }} 局，失败 {{ report.failures.length }} 局。</p>
-        <ul v-if="report.failures.length" class="failures">
-          <li v-for="(failure, index) in report.failures" :key="index">{{ failure.file }}：{{ failure.reason }}</li>
-        </ul>
-      </template>
-      <div class="file-buttons">
-        <button :disabled="importing || picking" @click="importDialog?.close()">{{ report ? '完成' : '取消' }}</button>
-        <button class="import-button" :disabled="importing || picking || !importName.trim() || !selectedFiles.length" @click="importBook">导入棋书</button>
-      </div>
+      <form @submit.prevent="report ? importDialog?.close() : importBook()">
+        <h2>导入 XQF 棋书</h2>
+        <p>选择同一本棋书的 XQF 文件或整本棋书文件夹。子文件夹将作为章节。</p>
+        <label for="book-name">棋书名称</label>
+        <input id="book-name" v-model="importName" class="save-input" :disabled="importing || picking" placeholder="例如：马炮争雄" autofocus />
+        <div class="file-buttons">
+          <button type="button" :disabled="importing || picking" @click="chooseFiles(false)">选择多个文件</button>
+          <button type="button" :disabled="importing || picking" @click="chooseFiles(true)">选择棋书文件夹</button>
+        </div>
+        <input ref="filePicker" type="file" accept=".xqf" multiple hidden @change="pickFiles" />
+        <input ref="folderPicker" type="file" webkitdirectory multiple hidden @change="pickFiles" />
+        <p v-if="importing" role="status">正在导入 {{ completed }} / {{ selectedFiles.length }} 局…</p>
+        <p v-else-if="selectedFiles.length">已选择 {{ selectedFiles.length }} 个 XQF 文件。</p>
+        <p v-if="importError" role="alert">{{ importError }}</p>
+        <template v-if="report">
+          <p role="status">新增 {{ report.added }} 局，重复 {{ report.duplicates }} 局，失败 {{ report.failures.length }} 局。</p>
+          <ul v-if="report.failures.length" class="failures">
+            <li v-for="(failure, index) in report.failures" :key="index">{{ failure.file }}：{{ failure.reason }}</li>
+          </ul>
+        </template>
+        <div class="file-buttons">
+          <button v-if="report" type="submit" class="import-button" :disabled="importing || picking">完成</button>
+          <template v-else>
+            <button type="submit" class="import-button" :disabled="importing || picking || !importName.trim() || !selectedFiles.length">导入棋书</button>
+            <button type="button" :disabled="importing || picking" @click="importDialog?.close()">取消</button>
+          </template>
+        </div>
+      </form>
     </dialog>
   </main>
 </template>
@@ -293,7 +304,8 @@ header, .section-heading, .controls { display: flex; align-items: center; justif
 .books button, .import-button { flex-shrink: 0; }
 .import-button { color: #ecd2a0; border-color: #cbb27c; background: #cbb27c20; }
 .import-dialog { display: none; }
-.import-dialog[open] { display: flex; flex-direction: column; gap: 14px; }
+.import-dialog[open] { display: block; }
+.import-dialog form { display: flex; flex-direction: column; gap: 14px; }
 .import-dialog label { font-size: 13px; color: #dfc99d; }
 .import-dialog h2 { margin: 0; }
 .file-buttons { flex-wrap: wrap; }

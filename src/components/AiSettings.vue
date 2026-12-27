@@ -45,7 +45,7 @@ async function save(test = false, clear = false) {
 </script>
 
 <template>
-  <section class="ai-settings" aria-labelledby="ai-title">
+  <form class="ai-settings" aria-labelledby="ai-title" @submit.prevent="!busy && save()">
     <h3 id="ai-title">模型服务配置</h3>
     <p class="api-format">使用 OpenAI 兼容 API 格式（Chat Completions）。</p>
     <label>API Base URL<input v-model.trim="config.baseUrl" maxlength="1024" placeholder="https://api.example.com/v1" :disabled="busy" /></label>
@@ -54,12 +54,12 @@ async function save(test = false, clear = false) {
       :class="{ 'saved-key': savedKey }" :placeholder="savedKey ? '********' : '输入 API Key'" :disabled="busy" /></label>
     <p>点击 AI 讲解时，棋局与引擎分析会发送给配置的服务商。测试连接和讲解可能产生 API 费用。</p>
     <div class="actions">
-      <button v-if="config.hasKey" class="clear-key" :disabled="busy" @click="save(false, true)">清除 Key</button>
-      <button :disabled="busy || !config.baseUrl || !config.model" @click="save(true)">测试</button>
-      <button :disabled="busy" @click="save()">保存</button>
+      <button type="submit" class="save-config" :disabled="busy">保存</button>
+      <button type="button" :disabled="busy || !config.baseUrl || !config.model" @click="save(true)">测试</button>
+      <button v-if="config.hasKey" type="button" :disabled="busy" @click="save(false, true)">清除 Key</button>
     </div>
     <p v-if="message" :role="failed ? 'alert' : 'status'">{{ message }}</p>
-  </section>
+  </form>
 </template>
 
 <style scoped>
@@ -73,8 +73,8 @@ input:focus { outline: none; border-color: #e5c38a; }
 .saved-key::placeholder { color: inherit; opacity: 1; }
 p { font-size: 12px; line-height: 1.6; color: #a9b59f; }
 .actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; max-width: none; }
-.clear-key { margin-right: auto; }
 button { border: 1px solid #b8a17166; border-radius: 4px; padding: 7px 10px; color: #dfc99d; background: transparent; font-size: 12px; }
+.save-config { border-color: #c9ae7c; background: #d5b785; color: #1a271e; }
 button:disabled { opacity: .5; }
 [role="alert"] { color: #e09483; }
 </style>

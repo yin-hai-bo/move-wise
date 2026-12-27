@@ -112,8 +112,8 @@ defineExpose({ busy });
       <small v-else>{{ preview === null ? '无法预览该棋谱的最后局面' : '正在读取最后局面…' }}</small>
     </div>
     <div class="exit-actions">
-      <button class="modal-secondary" :disabled="busy" autofocus @click="confirmDelete?.close()">取消</button>
-      <button class="modal-primary" :disabled="busy || preview === undefined" @click="deleteSave">移入回收站</button>
+      <button class="modal-secondary" :disabled="busy || preview === undefined" @click="deleteSave">移入回收站</button>
+      <button class="modal-primary" :disabled="busy" autofocus @click="confirmDelete?.close()">取消</button>
     </div>
   </dialog>
 </template>
