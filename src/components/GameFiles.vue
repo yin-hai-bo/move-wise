@@ -120,11 +120,12 @@ defineExpose({ leave });
 
 <template>
   <span class="file-title" role="status" :title="title">{{ title || '新棋局' }}{{ review ? ' · 复盘' : saved ? ' · 已保存' : '' }}</span>
-  <button v-if="canContinue" class="file-action" :disabled="busy || working" @click="leave('branch')">从此处续弈</button>
+  <button class="file-action return-home" @click="leave('home')">退出对弈</button>
   <template v-if="!review">
     <button class="file-action" :disabled="!canSaveAs || !dirty" @click="save(false)">保存</button>
     <button class="file-action" :disabled="!canSaveAs" @click="save(true)">另存为</button>
   </template>
+  <button v-if="canContinue" class="file-action" :disabled="busy || working" @click="leave('branch')">从此处续弈</button>
   <dialog ref="dialog" class="modal" aria-labelledby="file-heading" @cancel="working && $event.preventDefault()">
     <template v-if="panel === 'confirm'">
       <h2 id="file-heading">保存当前棋局？</h2>
@@ -174,5 +175,7 @@ defineExpose({ leave });
 .file-action { flex: none; color: #dfc99d; background: transparent; border: 1px solid #b8a17155; border-radius: 3px; padding: 3px 9px; font-size: 12px; line-height: 14px; }
 .file-action:disabled { opacity: .45; cursor: default; }
 .file-action:hover:enabled { background: #d7bd8914; }
+.return-home { margin-right: 12px; border-color: #b8a17133; color: #a3ab98; }
+.return-home:hover { color: #c5ccb9; border-color: #b8a17166; }
 .save-input { margin-top: 10px; }
 </style>

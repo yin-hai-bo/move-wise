@@ -88,6 +88,19 @@ function playBuffer(duration: number, render: (samples: Float32Array, rate: numb
   }
 }
 
+export function playLiftSound() {
+  playBuffer(0.05, (samples, rate) => {
+    const damping = 1 - Math.exp(-2 * Math.PI * 3400 / rate);
+    let contact = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const t = i / rate;
+      contact += damping * (Math.random() * 2 - 1 - contact);
+      const envelope = Math.min(t / 0.004, 1) * Math.exp(-115 * t);
+      samples[i] = envelope * (0.13 * contact + 0.06 * Math.sin(2 * Math.PI * 760 * t));
+    }
+  });
+}
+
 export function playMoveSound(kind: "move" | "capture") {
   const capture = kind === "capture";
   playBuffer(capture ? 0.29 : 0.075, (samples, rate) => {

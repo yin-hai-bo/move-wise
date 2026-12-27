@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applySoundSettings, playDeniedSound, playFinishSound, playMoveSound, playVolumePreview } from "../src/audio/feedback.ts";
+import { applySoundSettings, playDeniedSound, playFinishSound, playLiftSound, playMoveSound, playVolumePreview } from "../src/audio/feedback.ts";
 
 test("all effects share live volume and skip playback when muted or at zero", async t => {
   const original = globalThis.AudioContext;
@@ -39,7 +39,9 @@ test("all effects share live volume and skip playback when muted or at zero", as
     playMoveSound(kind);
     assert.equal(connections.at(-1), master);
   }
-  assert.equal(starts, 5);
+  playLiftSound();
+  assert.equal(connections.at(-1), master);
+  assert.equal(starts, 6);
   for (const settings of [{ soundEnabled: false, soundVolume: 35 }, { soundEnabled: true, soundVolume: 0 }]) {
     applySoundSettings(settings);
     assert.equal(master.gain.value, 0);
@@ -49,12 +51,13 @@ test("all effects share live volume and skip playback when muted or at zero", as
     await playVolumePreview();
     playMoveSound("move");
     playMoveSound("capture");
-    assert.equal(starts, 5);
+    playLiftSound();
+    assert.equal(starts, 6);
   }
   applySoundSettings({ soundEnabled: true, soundVolume: 35 });
   playFinishSound("stalemate");
   assert.equal(master.gain.value, 0.35);
-  assert.equal(starts, 6);
+  assert.equal(starts, 7);
 });
 
 test("denied feedback is brief, throttled, releases audio nodes, and tolerates unavailable audio", async t => {

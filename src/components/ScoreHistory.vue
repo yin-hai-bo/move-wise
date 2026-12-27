@@ -56,7 +56,7 @@ watch([scroller, () => props.revision], () => {
       </svg>
     </div>
   </div>
-  <div class="chart-caption"><span class="positive-key">红 · 己方占优</span><div><slot name="action" /></div><span class="negative-key">绿 · 对方占优</span></div>
+  <div class="chart-caption"><span class="positive-key">红 · 己方占优</span><span class="negative-key">绿 · 对方占优</span></div>
 </template>
 
 <style scoped>
@@ -85,7 +85,7 @@ svg { display: block; min-width: 100%; height: 100px; overflow: visible; }
 .outcome { fill: #d9c292; }
 .rating { fill: #f0bb82; text-anchor: middle; font: bold 11px "Segoe UI", sans-serif; }
 .selection { fill: #d9c292; }
-.chart-caption { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; flex-shrink: 0; gap: 5px; margin-top: 2px; color: #82917b; font-size: 10px; line-height: 14px; }
+.chart-caption { display: grid; grid-template-columns: 1fr 1fr; align-items: center; flex-shrink: 0; gap: 5px; margin-top: 2px; color: #82917b; font-size: 10px; line-height: 14px; }
 .positive-key { color: #ca7068; }
 .negative-key { justify-self: end; color: #70a882; }
 </style>

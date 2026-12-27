@@ -295,12 +295,9 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
     </div>
     <div class="study-scroll">
       <Teleport defer to="#board-evaluation">
-      <div v-if="playingMatch" class="match-actions"><slot name="score-action" /></div>
-      <section v-else class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
+      <section v-if="!playingMatch" class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
         <div class="evaluation-heading"><div><span class="eyebrow">局势评分</span><h2>{{ analysisBusy && !analysis ? '正在分析…' : evaluation.label }}</h2></div><span class="score">{{ scoreOutcome(analysis) ?? evaluation.text }}</span></div>
-        <ScoreHistory :marks="moveHistory.marks" :moves="moveHistory.moves" :busy="busy" @review="review" :snapshot="snapshot" :analyses="analyses" :revision="revision">
-          <template #action><slot name="score-action" /></template>
-        </ScoreHistory>
+        <ScoreHistory :marks="moveHistory.marks" :moves="moveHistory.moves" :busy="busy" @review="review" :snapshot="snapshot" :analyses="analyses" :revision="revision" />
       </section>
       </Teleport>
 
@@ -325,7 +322,7 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
       </p>
       <AiExplanation v-if="!playingMatch && position && desktop"
         :identity="`${snapshot?.game_id}-${snapshot?.revision}-${revision}-${comparePly}`"
-        :evidence="aiEvidence" :disabled="busy || analysisBusy || reviewRunning || step !== null || !aiEvidence.afterAnalysis" />
+        :evidence="aiEvidence" :disabled="!moves.length || busy || analysisBusy || reviewRunning || step !== null || !aiEvidence.afterAnalysis" />
       <section v-if="playingMatch" class="explanation">
         <span class="eyebrow">{{ historyPly !== null ? '历史着法' : '最近着法' }}</span>
         <div v-if="context" class="move-heading"><h2>{{ context.label }}</h2></div>
@@ -362,9 +359,6 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
     <Teleport defer to="#game-footer">
       <span v-if="historyError" class="history-error" role="alert">{{ historyError }}</span>
       <button class="history-toggle" type="button" :disabled="!desktop || historyBusy" :aria-expanded="historyOpen" @click="setHistoryOpen(!historyOpen, true)">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4.5 2.5h8v11h-8zM3 5h2.5M3 8h2.5M3 11h2.5M7.5 5.5H10M7.5 8.5H10" />
-        </svg>
         着法记录 <span>{{ moves.length }} 步</span>
       </button>
     </Teleport>
@@ -380,7 +374,6 @@ button:disabled { cursor: default; opacity: .4; }
 .mode-switch button { flex: 1; padding: 6px; border-radius: 4px; color: #a7b19e; font-size: 12px; }
 .mode-switch button:hover:not(:disabled) { color: #f1dbab; }
 .mode-switch button[aria-pressed="true"] { background: #cbb27c24; color: #ecd2a0; opacity: 1; }
-.match-actions { display: flex; justify-content: center; padding: 12px 0; }
 .game-meta { display: flex; align-items: center; gap: 7px; color: #c9d0bf; font-size: 11px; }
 .turn-dot { width: 5px; height: 5px; border-radius: 50%; background: #d5b77d; }
 .game-setting { margin-left: auto; color: #919f8b; font-size: 10px; }
@@ -409,7 +402,7 @@ p.muted { color: #90a087; font-size: 13px; margin-top: 7px; }
 .recommended-move span { font-size: 12px; margin-left: 5px; }
 .recommendation-heading > span { font-size: 9px; color: #8e9d83; }
 .recommendation p { font-size: 13px; color: #a7b29a; margin-top: 8px; }
-.history-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 3px 8px; border: 1px solid #b8a17155; border-radius: 3px; color: #dfc99d; font-size: 12px; line-height: 14px; }
+.history-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid #b8a17155; border-radius: 3px; color: #dfc99d; font-size: 12px; line-height: 14px; }
 .history-toggle span { color: #a9b59f; font-size: 11px; }
 .history-toggle:hover:enabled, .history-toggle[aria-expanded="true"] { background: #d7bd8922; }
 .history-error { color: #e8aa92; font-size: 11px; }

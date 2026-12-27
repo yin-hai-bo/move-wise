@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from "vue";
 import { displayPoint, moveAtPoint, piecesFromFen, squareAtPoint } from "../chess/board";
 import type { Side } from "../types/game";
+import { playLiftSound } from "../audio/feedback";
 
 const props = defineProps<{ side: Side; moveSide?: Side; fen: string; selected: string | null; legalMoves: string[]; interactive: boolean; lastMove?: string; annotationMove?: string; markedSquares?: string[] }>();
 const emit = defineEmits<{ squareClick: [square: string]; pieceDrop: [movement: string | null] }>();
@@ -73,13 +74,16 @@ async function pointerDown(event: PointerEvent) {
     return;
   }
   const center = displayPoint(square, props.side);
+  if (square !== pickedSquare.value) playLiftSound();
   drag.value = { pointerId: event.pointerId, square, startX: event.clientX, startY: event.clientY, offsetX: point.x - center.x, offsetY: point.y - center.y, x: center.x, y: center.y, moving: false };
   board.value?.setPointerCapture(event.pointerId);
 }
 
 async function activateSquare(square: string) {
   if (!props.interactive) await nextTick();
-  if (canFocus(square)) emit("squareClick", square);
+  if (!canFocus(square)) return;
+  if (square !== pickedSquare.value && props.legalMoves.some(move => move.startsWith(square))) playLiftSound();
+  emit("squareClick", square);
 }
 
 function pointerMove(event: PointerEvent) {
@@ -108,7 +112,11 @@ function pointerUp(event: PointerEvent) {
     const move = props.interactive ? moveAtPoint(current.square, current.x, current.y, props.side, props.legalMoves) : null;
     clearDrag();
     if (props.interactive) emit("pieceDrop", move);
-  } else clearDrag();
+  } else {
+    suppressClick = true;
+    if (props.interactive) emit("squareClick", current.square);
+    clearDrag();
+  }
 }
 
 function cancelDrag() {
