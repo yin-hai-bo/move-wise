@@ -3,6 +3,7 @@ import { undoSteps } from "../chess/playMode";
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
+import AiExplanation from "./AiExplanation.vue";
 import GameReview from "./GameReview.vue";
 import { showGameReview } from "../chess/gameReview";
 import ScoreHistory from "./ScoreHistory.vue";
@@ -65,6 +66,26 @@ function selectBranch(value: Branch) {
 const playerTurn = computed(() => position.value?.turn === props.options.side);
 const canAdoptRecommendation = computed(() => !props.review && !props.busy && historyPly.value === null && props.snapshot?.result === "ongoing" && props.snapshot.turn === props.options.side && analysis.value?.revision === props.snapshot.revision && props.snapshot.legal_moves.includes(line.value[0]?.movement ?? ""));
 const previousAnalysis = computed(() => props.analyses.find(before => before.revision === revision.value - 1));
+const aiEvidence = computed(() => {
+  const focus = mistakePly.value ?? revision.value;
+  const before = props.positions.find(item => item.revision === focus - 1);
+  const after = props.positions.find(item => item.revision === focus);
+  const find = (ply: number) => props.analyses.find(item => item.game_id === props.snapshot?.game_id && item.revision === ply);
+  const pair = comparisonPair.value;
+  const annotate = (item: PositionAnalysis | undefined) => item && ({
+    ...item,
+    line: item.line.map((frame, index) => ({
+      ...frame, label: chineseMove(index ? item.line[index - 1].fen : item.fen, frame.movement),
+    })),
+  });
+  return {
+    playerSide: props.options.side, focusPly: focus,
+    actualMove: before && after ? chineseMove(before.fen, after.moves[focus - 1]) : undefined,
+    before, after,
+    beforeAnalysis: annotate(mistakePly.value ? pair?.before ?? find(focus - 1) : find(focus - 1)),
+    afterAnalysis: annotate(mistakePly.value ? pair?.after ?? find(focus) : find(focus)),
+  };
+});
 const delta = computed(() => scoreChange(previousAnalysis.value, analysis.value));
 const dropExplanation = computed(() => scoreDropExplanation(previousAnalysis.value, analysis.value));
 const canPreviewOpponentVariation = computed(() => hasOpponentMoveVariation(analysis.value));
@@ -299,6 +320,9 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
       {{ comparisonPair.before?.line[0]?.movement === moves[comparePly - 1]
           ? `第 ${comparePly} 步与引擎首选相同。` : "暂无可对比的变化，可先分析整局。" }}
     </p>
+    <AiExplanation v-if="!playingMatch && position && desktop"
+      :identity="`${snapshot?.game_id}-${snapshot?.revision}-${revision}-${comparePly}`"
+      :evidence="aiEvidence" :disabled="busy || analysisBusy || reviewRunning || step !== null || !aiEvidence.afterAnalysis" />
     <section v-if="playingMatch" class="explanation">
       <span class="eyebrow">{{ historyPly !== null ? '历史着法' : '最近着法' }}</span>
       <div v-if="context" class="move-heading"><h2>{{ context.label }}</h2></div>

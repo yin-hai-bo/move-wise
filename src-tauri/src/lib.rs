@@ -1,3 +1,4 @@
+mod ai;
 mod engine;
 mod game;
 mod pgn;
@@ -332,6 +333,10 @@ pub fn run() {
             settings::load_settings,
             settings::save_settings,
             settings::piece_fonts,
+            ai::ai_config,
+            ai::ai_save_config,
+            ai::ai_test,
+            ai::ai_explain,
             set_study_panel_visible,
             game_new,
             game_make_move,
