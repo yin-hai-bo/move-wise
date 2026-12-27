@@ -20,8 +20,11 @@ export function moveSound(previous: GameSnapshot | null, current: GameSnapshot, 
   if (undo ? previous.revision !== current.revision + 1 : !isNewMove(previous, current)) return null;
   const before = undo ? current : previous;
   const after = undo ? previous : current;
-  const target = after.moves[after.revision - 1]!.slice(2);
-  return piecesFromFen(before.fen).some(piece => piece.square === target) ? "capture" : "move";
+  return soundForMove(before.fen, after.moves[after.revision - 1]!);
+}
+
+export function soundForMove(fen: string, movement: string) {
+  return piecesFromFen(fen).some(piece => piece.square === movement.slice(2)) ? "capture" : "move";
 }
 
 export function finishReason(previous: GameSnapshot | null, current: GameSnapshot): FinishReason | null {

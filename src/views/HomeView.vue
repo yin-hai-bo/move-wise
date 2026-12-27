@@ -7,7 +7,7 @@ import { difficultyLevels, type Difficulty, type GameOptions, type Side } from "
 import SaveLibrary from "../components/SaveLibrary.vue";
 import { saveSettings, settings, settingsReady } from "../settings";
 const library = ref<InstanceType<typeof SaveLibrary>>();
-const emit = defineEmits<{ practice: []; startGame: [options: GameOptions]; requestExit: [] }>();
+const emit = defineEmits<{ practice: []; manuals: []; startGame: [options: GameOptions]; requestExit: [] }>();
 
 const dialog = ref<HTMLDialogElement>();
 const panel = ref<"new" | "load" | "about">("new");
@@ -81,6 +81,12 @@ async function openGitHub(event: MouseEvent) {
               <rect x="5" y="3" width="15" height="18" rx="2" /><path d="M3 7h4M3 12h4M3 17h4M10 3v10l3-2 3 2V3" />
             </svg>
             <span class="action-label">错题本<small>重走关键一步，检验你的判断</small></span>
+          </button>
+          <button class="action secondary" @click="emit('manuals')">
+            <svg class="folder-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+              <path d="M12 5v16M12 5C9 2 5 3 3 4v15c3-1 6-1 9 2 3-3 6-3 9-2V4c-2-1-6-2-9 1Z" />
+            </svg>
+            <span class="action-label">名谱研习<small>研读经典，探索棋谱变着</small></span>
           </button>
           <div class="utility-actions"><button @click="openPanel('about')"><span aria-hidden="true">ⓘ</span> 关于弈知</button><span class="utility-divider" /><button @click="emit('requestExit')"><span aria-hidden="true">⏻</span> 退出</button></div>
         </nav>

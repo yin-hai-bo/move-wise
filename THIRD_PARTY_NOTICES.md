@@ -26,3 +26,11 @@ MoveWise 自有代码采用根目录 `LICENSE` 中的 MIT 许可证。该许可�
 发布包含 Pikafish 的程序时，应一并保留对应许可证、版权与修改说明，以及能够生成所分发版本的对应源码和构建说明。
 
 本文件说明当前采用的许可范围和分发安排，不将第三方代码重新许可为 MIT。
+
+## 《梅花谱》古谱数据
+
+- 来源：[engineXQ 古谱数据](https://github.com/kitsook/engineXQ/blob/4c4cd74d5dff720476c57289fc97eebad34199be/public/library/classical/meihuapu.json)，版本 `4c4cd74d5dff720476c57289fc97eebad34199be`。
+- 历史作品：清代王再越《梅花谱》，上游将历史着法列为公共领域，并剥离了现代评注。[上游数据许可说明](https://github.com/kitsook/engineXQ/blob/4c4cd74d5dff720476c57289fc97eebad34199be/THIRD_PARTY_LICENSES.md) 第 9 节。
+- 上游原始 XQF 档案来自 [象棋鱼](https://github.com/zfdang/chinese-chess-fish-android)，MIT，Copyright (c) 2024 Zhengfa Dang。
+- 本项目从上游 JSON 中选出原书的 31 局，按六章整理并保留全部着法与变着，存放于 `src/data/meihuapu.json`。
+- engineXQ 采用 MIT 许可证，Copyright (c) 2026 engineXQ Contributors。许可全文见 `third_party/enginexq/LICENSE.txt`。

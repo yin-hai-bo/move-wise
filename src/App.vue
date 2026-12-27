@@ -7,11 +7,13 @@ import WindowTitleBar from "./components/WindowTitleBar.vue";
 import ExitDialog from "./components/ExitDialog.vue";
 import HomeView from "./views/HomeView.vue";
 import PracticeView from "./views/PracticeView.vue";
+import ManualLibraryView from "./views/ManualLibraryView.vue";
 import GameView from "./views/GameView.vue";
 import type { GameOptions } from "./types/game";
 
 defineProps<{ debug: boolean }>();
 const practice = ref(false);
+const manuals = ref(false);
 const game = ref<GameOptions | null>(null);
 const gameView = ref<InstanceType<typeof GameView>>();
 const exitDialog = ref<InstanceType<typeof ExitDialog>>();
@@ -20,7 +22,7 @@ const exitError = ref("");
 
 async function requestExit() {
   if (gameView.value) return gameView.value.exit();
-  if (practice.value || !isTauri()) {
+  if (practice.value || manuals.value || !isTauri()) {
     exitDialog.value?.show();
     return;
   }
@@ -46,7 +48,8 @@ if (isTauri()) {
   <p v-if="exitError" class="exit-error" role="alert">{{ exitError }}</p>
   <GameView v-if="game" ref="gameView" :options="game" @back="game = null" />
   <PracticeView v-else-if="practice" @back="practice = false" />
-  <HomeView v-else @practice="practice = true" @start-game="game = $event" @request-exit="requestExit" />
+  <ManualLibraryView v-else-if="manuals" @back="manuals = false" />
+  <HomeView v-else @practice="practice = true" @manuals="manuals = true" @start-game="game = $event" @request-exit="requestExit" />
   <ExitDialog ref="exitDialog" />
 </template>
 
