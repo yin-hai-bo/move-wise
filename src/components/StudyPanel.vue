@@ -269,92 +269,96 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
 
 <template>
   <div class="study-content">
-    <div class="game-meta">
-      <span class="turn-dot" /><span>{{ statusText }}</span>
-      <span v-if="props.review" class="game-setting">棋谱复盘</span><span v-else class="game-setting">你执{{ options.side === 'red' ? '红' : '黑' }} · {{ options.difficulty }}</span>
-      <button v-if="!props.review" class="undo-move" :disabled="busy || !snapshot || !undoSteps(snapshot, matchMode)" :title="matchMode ? '退回到你上次落子前' : '撤回最近一着，可连续悔棋至开局'" @click="emit('undo')">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M6 2.5 2.5 6 6 9.5M2.5 6h7a3.5 3.5 0 0 1 0 7H7" />
-        </svg>
-        悔棋
-      </button>
-    </div>
-    <div v-if="!props.review && snapshot?.result === 'ongoing'" class="mode-switch" role="group" aria-label="对弈模式">
-      <button v-for="match in [false, true]" :key="String(match)" type="button" :aria-pressed="matchMode === match"
-        :disabled="busy || historyPly !== null || step !== null" @click="emit('changeMode', match)">
-        {{ match ? '实战模式' : '学习模式' }}
-      </button>
-    </div>
-    <div v-if="error" class="error-message" role="alert">{{ error }}<button v-if="!props.review && !busy && (!snapshot || snapshot.result === 'ongoing' && snapshot.turn !== options.side)" @click="emit('retry')">重试</button></div>
-    <GameReview ref="gameReview" :source="options.loaded?.name" v-if="snapshot && showGameReview(snapshot, props.review, matchMode)"
-      :key="`${snapshot.game_id}-${snapshot.revision}`" :game="snapshot" :moves="moveHistory.moves" :analyses="analyses"
-      :loaded-through="options.loaded ? options.loaded.history.length - 1 : -1"
-      :busy="busy || analysisBusy" :selected="historyPly" @review="reviewMistake"
-      @running="reviewRunning = $event" @analyzed="emit('analyzed', $event)" />
-    <Teleport defer to="#board-evaluation">
-    <div v-if="playingMatch" class="match-actions"><slot name="score-action" /></div>
-    <section v-else class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
-      <div class="evaluation-heading"><div><span class="eyebrow">局势评分</span><h2>{{ analysisBusy && !analysis ? '正在分析…' : evaluation.label }}</h2></div><span class="score">{{ scoreOutcome(analysis) ?? evaluation.text }}</span></div>
-      <ScoreHistory :marks="moveHistory.marks" :moves="moveHistory.moves" :busy="busy" @review="review" :snapshot="snapshot" :analyses="analyses" :revision="revision">
-        <template #action><slot name="score-action" /></template>
-      </ScoreHistory>
-    </section>
-    </Teleport>
-
-    <section v-if="showReplyChoices" class="reply-section" aria-label="电脑候选应手" :aria-busy="busy">
-      <div class="reply-heading"><h2>选择电脑应手</h2><span v-if="replyChoices.length">{{ replyChoices.length }} 条候选</span></div>
-      <p class="reply-caption">评分以己方为准，正分对你有利，负分对电脑有利。</p>
-      <p v-if="!replyChoices.length" class="muted">{{ busy ? '皮卡鱼正在搜索不同应手…' : '候选尚未就绪，请重试。' }}</p>
-      <div v-else class="reply-options">
-        <button v-for="(choice, index) in replyChoices" :key="choice.movement" class="reply-option" :class="{ previewing: hoveredReply === choice.movement }" :disabled="busy" @mouseenter="previewReply(choice.movement)" @mouseleave="hoveredReply = null" @focus="previewReply(choice.movement)" @blur="hoveredReply = null" @click="chooseReply(choice.movement)">
-          <span><strong>{{ index + 1 }}. {{ replyLabel(choice.movement) }}</strong><small>{{ index === 0 ? '引擎首选 · ' : '' }}深度 {{ choice.depth }}</small></span><span class="reply-score">{{ scoreText(choice.score) }}</span>
+    <div class="study-fixed">
+      <div class="game-meta">
+        <span class="turn-dot" /><span>{{ statusText }}</span>
+        <span v-if="props.review" class="game-setting">棋谱复盘</span><span v-else class="game-setting">你执{{ options.side === 'red' ? '红' : '黑' }} · {{ options.difficulty }}</span>
+        <button v-if="!props.review" class="undo-move" :disabled="busy || !snapshot || !undoSteps(snapshot, matchMode)" :title="matchMode ? '退回到你上次落子前' : '撤回最近一着，可连续悔棋至开局'" @click="emit('undo')">
+          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 2.5 2.5 6 6 9.5M2.5 6h7a3.5 3.5 0 0 1 0 7H7" />
+          </svg>
+          悔棋
         </button>
-        <p v-if="replyChoices.length === 1" class="reply-caption">{{ snapshot?.legal_moves.length === 1 ? '当前仅有一条合法应手。' : '本次搜索得到一条已评分候选。' }}</p>
       </div>
-    </section>
-
-    <button v-if="comparison && step === null" class="compare-button" @click="selectBranch('played')">
-      对比第 {{ comparison.ply }} 步 · {{ comparison.played.moves[0] }} 与推荐走法
-    </button>
-    <p v-else-if="step === null && comparisonPair && (props.review || historyPly !== null)" class="muted">
-      {{ comparisonPair.before?.line[0]?.movement === moves[comparePly - 1]
-          ? `第 ${comparePly} 步与引擎首选相同。` : "暂无可对比的变化，可先分析整局。" }}
-    </p>
-    <AiExplanation v-if="!playingMatch && position && desktop"
-      :identity="`${snapshot?.game_id}-${snapshot?.revision}-${revision}-${comparePly}`"
-      :evidence="aiEvidence" :disabled="busy || analysisBusy || reviewRunning || step !== null || !aiEvidence.afterAnalysis" />
-    <section v-if="playingMatch" class="explanation">
-      <span class="eyebrow">{{ historyPly !== null ? '历史着法' : '最近着法' }}</span>
-      <div v-if="context" class="move-heading"><h2>{{ context.label }}</h2></div>
-      <p class="muted">电脑自动应手。切换到学习模式可查看评分和推荐着法。</p>
-    </section>
-    <section v-else-if="!waitingForFirstMove" class="explanation">
-      <span class="eyebrow">{{ historyPly !== null ? '历史着法解读' : !context ? '开局思路' : playerTurn ? '对手这一步' : '你的这一步' }}</span>
-      <div class="move-heading"><h2>{{ context?.label ?? '静候第一步' }}</h2></div>
-      <p v-if="delta" class="muted">{{ delta }}（短时搜索估计）。</p>
-      <p v-if="dropExplanation" class="muted">{{ dropExplanation }}</p>
-      <button v-if="(dropExplanation || canPreviewOpponentVariation) && step === null" class="text-action" @click="startLine">预演参考变化 <span aria-hidden="true">→</span></button>
-    </section>
-    <section v-if="!playingMatch && !waitingForFirstMove && !showReplyChoices && position?.result === 'ongoing'" class="response-section">
-      <span class="eyebrow">{{ playerTurn ? '如何应对' : '对手可能的应对' }}</span>
-      <p v-if="playerTurn && position.in_check" class="response-hint">当前被将军，必须先应将。</p>
-      <p v-else-if="!analysis && analysisBusy" class="response-hint">正在分析当前局面…</p>
-      <button v-if="!revealed && line.length" class="reveal-button" @click="showRecommendation">{{ playerTurn ? '显示推荐着法' : '查看对手参考应手' }}<span aria-hidden="true">＋</span></button>
-      <div v-if="revealed && line.length" class="recommendation">
-        <button v-if="playerTurn" class="reply-option" :class="{ previewing: annotation === 'response' }" :disabled="!canAdoptRecommendation" @mouseenter="previewRecommendation" @mouseleave="annotation = null" @focus="previewRecommendation" @blur="annotation = null" @click="adoptRecommendation">
-          <span><strong>{{ lineLabel(0) }}</strong><small>皮卡鱼推荐 · 深度 {{ analysis?.depth }}</small></span><span v-if="analysis?.score" class="reply-score">{{ scoreOutcome(analysis) ?? scoreText(analysis.score) }}</span>
+      <div v-if="!props.review && snapshot?.result === 'ongoing'" class="mode-switch" role="group" aria-label="对弈模式">
+        <button v-for="match in [false, true]" :key="String(match)" type="button" :aria-pressed="matchMode === match"
+          :disabled="busy || historyPly !== null || step !== null" @click="emit('changeMode', match)">
+          {{ match ? '实战模式' : '学习模式' }}
         </button>
-        <div v-else class="recommendation-heading"><button class="recommended-move" @click="annotation = annotation === 'response' ? null : 'response'">{{ lineLabel(0) }} <span aria-hidden="true">↗</span></button><span>皮卡鱼推荐</span></div>
-        <p v-if="!canPreviewOpponentVariation" class="muted">{{ guidance.forecast }}</p>
-        <button v-if="!canPreviewOpponentVariation && step === null" class="text-action" @click="startLine">预演后续 {{ line.length }} 步 <span aria-hidden="true">→</span></button>
       </div>
-    </section>
-    <p v-else-if="position && position.result !== 'ongoing'" class="terminal-note">
-      <template v-if="position.result === 'draw'">本局已结束。{{ position.reason === 'rule' ? '依据完整棋谱作出规则裁决。' : '' }}</template>
-      <template v-else>棋局已结束，{{ position.result === 'red_win' ? '红' : '黑' }}棋获胜。</template>
-    </p>
-    <p v-if="lineError" class="error-message" role="alert">{{ lineError }}</p>
-    <button v-if="historyPly !== null" class="text-action" @click="returnToPosition">回到当前局面 →</button>
+      <div v-if="error" class="error-message" role="alert">{{ error }}<button v-if="!props.review && !busy && (!snapshot || snapshot.result === 'ongoing' && snapshot.turn !== options.side)" @click="emit('retry')">重试</button></div>
+      <GameReview ref="gameReview" :source="options.loaded?.name" v-if="snapshot && showGameReview(snapshot, props.review, matchMode)"
+        :key="`${snapshot.game_id}-${snapshot.revision}`" :game="snapshot" :moves="moveHistory.moves" :analyses="analyses"
+        :loaded-through="options.loaded ? options.loaded.history.length - 1 : -1"
+        :busy="busy || analysisBusy" :selected="historyPly" @review="reviewMistake"
+        @running="reviewRunning = $event" @analyzed="emit('analyzed', $event)" />
+    </div>
+    <div class="study-scroll">
+      <Teleport defer to="#board-evaluation">
+      <div v-if="playingMatch" class="match-actions"><slot name="score-action" /></div>
+      <section v-else class="evaluation" aria-label="局势评分" :aria-busy="analysisBusy">
+        <div class="evaluation-heading"><div><span class="eyebrow">局势评分</span><h2>{{ analysisBusy && !analysis ? '正在分析…' : evaluation.label }}</h2></div><span class="score">{{ scoreOutcome(analysis) ?? evaluation.text }}</span></div>
+        <ScoreHistory :marks="moveHistory.marks" :moves="moveHistory.moves" :busy="busy" @review="review" :snapshot="snapshot" :analyses="analyses" :revision="revision">
+          <template #action><slot name="score-action" /></template>
+        </ScoreHistory>
+      </section>
+      </Teleport>
+
+      <section v-if="showReplyChoices" class="reply-section" aria-label="电脑候选应手" :aria-busy="busy">
+        <div class="reply-heading"><h2>选择电脑应手</h2><span v-if="replyChoices.length">{{ replyChoices.length }} 条候选</span></div>
+        <p class="reply-caption">评分以己方为准，正分对你有利，负分对电脑有利。</p>
+        <p v-if="!replyChoices.length" class="muted">{{ busy ? '皮卡鱼正在搜索不同应手…' : '候选尚未就绪，请重试。' }}</p>
+        <div v-else class="reply-options">
+          <button v-for="(choice, index) in replyChoices" :key="choice.movement" class="reply-option" :class="{ previewing: hoveredReply === choice.movement }" :disabled="busy" @mouseenter="previewReply(choice.movement)" @mouseleave="hoveredReply = null" @focus="previewReply(choice.movement)" @blur="hoveredReply = null" @click="chooseReply(choice.movement)">
+            <span><strong>{{ index + 1 }}. {{ replyLabel(choice.movement) }}</strong><small>{{ index === 0 ? '引擎首选 · ' : '' }}深度 {{ choice.depth }}</small></span><span class="reply-score">{{ scoreText(choice.score) }}</span>
+          </button>
+          <p v-if="replyChoices.length === 1" class="reply-caption">{{ snapshot?.legal_moves.length === 1 ? '当前仅有一条合法应手。' : '本次搜索得到一条已评分候选。' }}</p>
+        </div>
+      </section>
+
+      <button v-if="comparison && step === null" class="compare-button" @click="selectBranch('played')">
+        对比第 {{ comparison.ply }} 步 · {{ comparison.played.moves[0] }} 与推荐走法
+      </button>
+      <p v-else-if="step === null && comparisonPair && (props.review || historyPly !== null)" class="muted">
+        {{ comparisonPair.before?.line[0]?.movement === moves[comparePly - 1]
+            ? `第 ${comparePly} 步与引擎首选相同。` : "暂无可对比的变化，可先分析整局。" }}
+      </p>
+      <AiExplanation v-if="!playingMatch && position && desktop"
+        :identity="`${snapshot?.game_id}-${snapshot?.revision}-${revision}-${comparePly}`"
+        :evidence="aiEvidence" :disabled="busy || analysisBusy || reviewRunning || step !== null || !aiEvidence.afterAnalysis" />
+      <section v-if="playingMatch" class="explanation">
+        <span class="eyebrow">{{ historyPly !== null ? '历史着法' : '最近着法' }}</span>
+        <div v-if="context" class="move-heading"><h2>{{ context.label }}</h2></div>
+        <p class="muted">电脑自动应手。切换到学习模式可查看评分和推荐着法。</p>
+      </section>
+      <section v-else-if="!waitingForFirstMove" class="explanation">
+        <span class="eyebrow">{{ historyPly !== null ? '历史着法解读' : !context ? '开局思路' : playerTurn ? '对手这一步' : '你的这一步' }}</span>
+        <div class="move-heading"><h2>{{ context?.label ?? '静候第一步' }}</h2></div>
+        <p v-if="delta" class="muted">{{ delta }}（短时搜索估计）。</p>
+        <p v-if="dropExplanation" class="muted">{{ dropExplanation }}</p>
+        <button v-if="(dropExplanation || canPreviewOpponentVariation) && step === null" class="text-action" @click="startLine">预演参考变化 <span aria-hidden="true">→</span></button>
+      </section>
+      <section v-if="!playingMatch && !waitingForFirstMove && !showReplyChoices && position?.result === 'ongoing'" class="response-section">
+        <span class="eyebrow">{{ playerTurn ? '如何应对' : '对手可能的应对' }}</span>
+        <p v-if="playerTurn && position.in_check" class="response-hint">当前被将军，必须先应将。</p>
+        <p v-else-if="!analysis && analysisBusy" class="response-hint">正在分析当前局面…</p>
+        <button v-if="!revealed && line.length" class="reveal-button" @click="showRecommendation">{{ playerTurn ? '显示推荐着法' : '查看对手参考应手' }}<span aria-hidden="true">＋</span></button>
+        <div v-if="revealed && line.length" class="recommendation">
+          <button v-if="playerTurn" class="reply-option" :class="{ previewing: annotation === 'response' }" :disabled="!canAdoptRecommendation" @mouseenter="previewRecommendation" @mouseleave="annotation = null" @focus="previewRecommendation" @blur="annotation = null" @click="adoptRecommendation">
+            <span><strong>{{ lineLabel(0) }}</strong><small>皮卡鱼推荐 · 深度 {{ analysis?.depth }}</small></span><span v-if="analysis?.score" class="reply-score">{{ scoreOutcome(analysis) ?? scoreText(analysis.score) }}</span>
+          </button>
+          <div v-else class="recommendation-heading"><button class="recommended-move" @click="annotation = annotation === 'response' ? null : 'response'">{{ lineLabel(0) }} <span aria-hidden="true">↗</span></button><span>皮卡鱼推荐</span></div>
+          <p v-if="!canPreviewOpponentVariation" class="muted">{{ guidance.forecast }}</p>
+          <button v-if="!canPreviewOpponentVariation && step === null" class="text-action" @click="startLine">预演后续 {{ line.length }} 步 <span aria-hidden="true">→</span></button>
+        </div>
+      </section>
+      <p v-else-if="position && position.result !== 'ongoing'" class="terminal-note">
+        <template v-if="position.result === 'draw'">本局已结束。{{ position.reason === 'rule' ? '依据完整棋谱作出规则裁决。' : '' }}</template>
+        <template v-else>棋局已结束，{{ position.result === 'red_win' ? '红' : '黑' }}棋获胜。</template>
+      </p>
+      <p v-if="lineError" class="error-message" role="alert">{{ lineError }}</p>
+      <button v-if="historyPly !== null" class="text-action" @click="returnToPosition">回到当前局面 →</button>
+    </div>
     <Teleport defer to="#game-footer">
       <span v-if="historyError" class="history-error" role="alert">{{ historyError }}</span>
       <button class="history-toggle" type="button" :disabled="!desktop || historyBusy" :aria-expanded="historyOpen" @click="setHistoryOpen(!historyOpen, true)">
@@ -367,7 +371,9 @@ function lineLabel(index: number) { return position.value ? chineseMove(index ==
   </div>
 </template>
 <style scoped>
-.study-content { flex: 1; min-height: 0; overflow-y: auto; padding: 2px 4px 12px 0; scrollbar-width: thin; scrollbar-color: #59694a55 transparent; }
+.study-content { display: flex; flex-direction: column; flex: 1; min-height: 0; padding: 2px 4px 0 0; }
+.study-fixed { flex-shrink: 0; }
+.study-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 12px; scrollbar-width: thin; scrollbar-color: #59694a55 transparent; }
 button { border: 0; background: none; color: inherit; padding: 0; }
 button:disabled { cursor: default; opacity: .4; }
 .mode-switch { display: flex; margin-top: 14px; padding: 3px; border: 1px solid #b8a17144; border-radius: 6px; background: #10181155; }

@@ -132,7 +132,7 @@ pub fn ai_save_config(app: tauri::AppHandle, base_url: String, model: String, ap
     Ok(public(config))
 }
 
-const SYSTEM: &str = "你是中国象棋教练。以提供的皮卡鱼评分、FEN、合法着法及参考变化为证据，用简洁中文解释这一着的实际影响、具体威胁和推荐走法的理由。评分均为玩家视角。区分实际走法、引擎参考变化和你的推测。只引用输入中的着法，不虚构强制变化、棋子位置或评分。证据不足就明确指出。避免复述棋子移动等无教学价值的描述。最多四个短段落。";
+const SYSTEM: &str = "你是中国象棋教练。以提供的皮卡鱼评分、FEN、合法着法及参考变化为证据，用简洁中文解释这一着的实际影响、具体威胁和推荐走法的理由。评分均为玩家视角。区分实际走法、引擎参考变化和你的推测。只引用输入中的着法，不虚构强制变化、棋子位置或评分。证据不足就明确指出。避免复述棋子移动等无教学价值的描述。使用简单 Markdown 标题、列表和加粗组织内容，最多四个短段落。";
 
 async fn complete(config: Config, system: &str, prompt: &str) -> Result<String, String> {
     if config.model.is_empty() {

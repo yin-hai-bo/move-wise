@@ -47,6 +47,7 @@ async function save(test = false, clear = false) {
 <template>
   <section class="ai-settings" aria-labelledby="ai-title">
     <h3 id="ai-title">模型服务配置</h3>
+    <p class="api-format">使用 OpenAI 兼容 API 格式（Chat Completions）。</p>
     <label>API Base URL<input v-model.trim="config.baseUrl" maxlength="1024" placeholder="https://api.example.com/v1" :disabled="busy" /></label>
     <label>Model<input v-model.trim="config.model" maxlength="256" placeholder="模型名称" :disabled="busy" /></label>
     <label>API Key<input v-model="apiKey" type="password" maxlength="256" autocomplete="off"
@@ -64,6 +65,7 @@ async function save(test = false, clear = false) {
 <style scoped>
 
 h3 { margin: 0 0 12px; color: #dfc99d; font-size: 15px; font-weight: 500; }
+.api-format { margin: 0 0 16px; }
 label { display: grid; gap: 5px; margin: 12px 0; font-size: 12px; }
 input { width: 100%; border: 1px solid #657456; background: #101e17; color: inherit; border-radius: 4px; padding: 8px; font: inherit; font-family: Consolas, "Cascadia Mono", monospace; user-select: text; }
 label:has(input:focus-visible) { outline: none; }
